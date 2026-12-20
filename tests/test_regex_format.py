@@ -3,8 +3,10 @@
 import os
 import re
 import unittest
+from itertools import product
 
 import fte
+from fte.formats.regex._dfa import InvalidRankInput
 
 
 KEY = bytes(range(32))
@@ -135,18 +137,16 @@ class Tests(unittest.TestCase):
         self.assertEqual(len(fmt.unrank(fmt.cardinality - 1)), 8)
 
     def test_variable_length_inverse_laws_and_ordering(self):
-        fmt = fte.RegexFormat(r"^[a-z]+$", min_length=1, max_length=4)
-        seen_lengths = set()
-        prev_length = 0
-        for index in range(fmt.cardinality):
-            value = fmt.unrank(index)
-            self.assertTrue(1 <= len(value) <= 4)
+        fmt = fte.RegexFormat(r"^[abc]+$", min_length=1, max_length=6)
+        expected = [
+            bytes(word)
+            for length in range(1, 7)
+            for word in product(b"abc", repeat=length)
+        ]
+        self.assertEqual(fmt.cardinality, len(expected))
+        for index, value in enumerate(expected):
+            self.assertEqual(fmt.unrank(index), value)
             self.assertEqual(fmt.rank(value), index)
-            # Ranking is length-first: length never decreases as index grows.
-            self.assertGreaterEqual(len(value), prev_length)
-            prev_length = len(value)
-            seen_lengths.add(len(value))
-        self.assertEqual(seen_lengths, {1, 2, 3, 4})
 
     def test_unrank_rejects_out_of_range_index(self):
         fmt = fte.RegexFormat(r"^[0-9a-f]+$", length=8)
@@ -163,7 +163,7 @@ class Tests(unittest.TestCase):
 
     def test_rank_rejects_non_member(self):
         fmt = fte.RegexFormat(r"^[0-9a-f]+$", length=4)
-        with self.assertRaises(Exception):
+        with self.assertRaises(InvalidRankInput):
             fmt.rank(b"zzzz")  # 'z' is not in the hex alphabet
 
     def test_multistate_dfa_roundtrips(self):

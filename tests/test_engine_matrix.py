@@ -25,6 +25,7 @@ from fte import _frame as frame
 from fte.core import (
     FTE,
     FormatCapacityError,
+    FormatContractError,
     InvalidCovertextError,
     InvalidPlaintextError,
     SmallDomainError,
@@ -73,7 +74,7 @@ class ToyCipher:
         return (a * x + b) % domain
 
     def decrypt_int(self, y, *, domain, tweak):
-        a, b, a_inv = self._params(domain, tweak)
+        _, b, a_inv = self._params(domain, tweak)
         return (a_inv * (y - b)) % domain
 
 
@@ -306,7 +307,7 @@ class Tests(unittest.TestCase):
             pt = fmt.unrank(i)
             ct = eng.encrypt(pt)
             self.assertEqual(len(ct), len(pt))
-            self.assertEqual(fmt.rank(ct), fmt.rank(ct))  # ct is in the format
+            self.assertEqual(fmt.unrank(fmt.rank(ct)), ct)
             self.assertEqual(eng.decrypt(ct), pt)
 
     def test_deterministic_is_deterministic_and_injective(self):
@@ -390,6 +391,62 @@ class Tests(unittest.TestCase):
             self.assertEqual(eng.decrypt(eng.encrypt(pt)), pt)
 
     # ---- deterministic, inferred length preservation ------------------- #
+    def test_validate_provider_ranks_before_slice_arithmetic(self):
+        fmt = DigitsFormat(6, fingerprint=b"fp:d6")
+        eng = FTE(input_format=fmt, output_format=fmt, cipher="ff1", key=KEY_AE)
+        for rank in (True, 1.0, -1, None):
+            with self.subTest(rank=rank):
+                fmt.rank = lambda value, rank=rank: rank
+                with self.assertRaises(InvalidPlaintextError):
+                    eng.encrypt("123456")
+                with self.assertRaises(FormatContractError):
+                    eng.decrypt("123456")
+
+    def test_reject_invalid_slice_metadata_at_construction(self):
+        fmt = DigitsFormat(6, fingerprint=b"fp:d6")
+        for bounds in ((None, 10**6), (0, True), (0, -1), (-1, 10**6), (1, 10**6), ()):
+            with self.subTest(bounds=bounds), self.assertRaises(FormatContractError):
+                fmt.slice_bounds = lambda length, bounds=bounds: bounds
+                FTE(input_format=fmt, output_format=fmt, cipher="ff1", key=KEY_AE)
+
+    def test_global_provider_does_not_need_length_metadata(self):
+        class GlobalDigits(NoSliceDigitsFormat):
+            @property
+            def min_length(self):
+                raise NotImplementedError
+
+        fmt = GlobalDigits(6, fingerprint=b"fp:global")
+        eng = FTE(input_format=fmt, output_format=fmt, cipher="ff1", key=KEY_AE)
+        self.assertFalse(eng.preserve_length)
+        self.assertEqual(eng.decrypt(eng.encrypt("123456")), "123456")
+
+    def test_preserve_length_uses_configured_output_provider(self):
+        class ByteDigits(DigitsFormat):
+            def rank(self, value, /):
+                return super().rank(value.decode("ascii"))
+
+            def unrank(self, index, /):
+                return super().unrank(index).encode("ascii")
+
+        fin = DigitsFormat(6, fingerprint=b"fp:d6")
+        fout = ByteDigits(6, fingerprint=fin.fingerprint)
+        eng = FTE(input_format=fin, output_format=fout, cipher="ff1", key=KEY_AE)
+        ct = eng.encrypt("123456")
+        self.assertIsInstance(ct, bytes)
+        self.assertEqual(eng.decrypt(ct), "123456")
+        with self.assertRaises(InvalidCovertextError) as caught:
+            eng.decrypt(b"abc123")
+        self.assertIsInstance(caught.exception.__cause__, ValueError)
+
+    def test_preserve_length_rejects_rank_outside_length_slice(self):
+        fmt = RangeDigitsFormat(6, 7, fingerprint=b"fp:range6-7")
+        eng = FTE(input_format=fmt, output_format=fmt, cipher="ff1", key=KEY_AE)
+        fmt.rank = lambda value: 0
+        with self.assertRaises(InvalidPlaintextError):
+            eng.encrypt("0000000")
+        with self.assertRaises(InvalidCovertextError):
+            eng.decrypt("0000000")
+
     def test_preserve_length_across_multiple_lengths(self):
         fmt = RangeDigitsFormat(6, 7, fingerprint=b"fp:range6-7")
         eng = FTE(input_format=fmt, output_format=fmt,

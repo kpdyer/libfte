@@ -22,7 +22,7 @@ from __future__ import annotations
 
 import json
 import re
-from functools import lru_cache
+from functools import cache
 from pathlib import Path
 
 import pytest
@@ -42,7 +42,7 @@ _IDS = [entry[0] for entry in CORPUS]
 _BY_ID = {entry[0]: entry for entry in CORPUS}
 
 
-@lru_cache(maxsize=None)
+@cache
 def _format_for(label: str) -> RegexFormat:
     # Cached so a large-DFA entry is compiled once across the whole test module,
     # not rebuilt per test function. Tests only read the format, so sharing it
@@ -79,28 +79,14 @@ def test_cardinality_matches_golden(label):
 
 
 @pytest.mark.parametrize("label", _IDS)
-def test_unrank_matches_golden(label):
-    fmt = _format_for(label)
-    for index_str, word_hex in _GOLDEN[label]["probes"]:
-        assert fmt.unrank(int(index_str)).hex() == word_hex
-
-
-@pytest.mark.parametrize("label", _IDS)
-def test_rank_inverts_unrank(label):
-    fmt = _format_for(label)
-    for index_str, word_hex in _GOLDEN[label]["probes"]:
-        index = int(index_str)
-        assert fmt.rank(bytes.fromhex(word_hex)) == index
-        # full inverse law in both directions
-        assert fmt.unrank(fmt.rank(fmt.unrank(index))) == fmt.unrank(index)
-
-
-@pytest.mark.parametrize("label", _IDS)
-def test_probe_words_match_pattern_and_length(label):
+def test_rank_and_unrank_match_golden_probes(label):
     _, pattern, _, _ = _BY_ID[label]
     fmt = _format_for(label)
     for index_str, word_hex in _GOLDEN[label]["probes"]:
+        index = int(index_str)
         word = bytes.fromhex(word_hex)
+        assert fmt.unrank(index) == word
+        assert fmt.rank(word) == index
         assert fmt.min_length <= len(word) <= fmt.max_length
         # independent language oracle: Python re must accept the same word.
         assert re.fullmatch(pattern, word.decode("latin-1"), re.DOTALL) is not None

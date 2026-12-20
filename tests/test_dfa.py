@@ -135,6 +135,11 @@ class Tests(unittest.TestCase):
         with self.assertRaises(InvalidFSTFormat):
             DFA("0\t2\t97\t97\n2", 4)  # states {0, 2} skip 1: not dense 0..N-1
 
+    def test_first_transition_sets_start_state_after_final_declaration(self):
+        dfa = DFA("0\n1\t0\t97\t97\n2\n", 1)
+        self.assertEqual(dfa.num_words(0), 0)
+        self.assertEqual(dfa.unrank(0, 1), b"a")
+
     def test_alphabet_is_sorted_and_deduplicated(self):
         # ``[ab]+`` written with each 'b' transition listed before its 'a'
         # transition and one 'a' transition repeated. The alphabet is the
@@ -243,9 +248,20 @@ class Tests(unittest.TestCase):
 
 
 class FreeTailTests(unittest.TestCase):
-    """Inputs the free-state fast path must handle that the golden regex
-    corpus never reaches: bytes outside the alphabet, bytearray input, and
-    Python's limit on int() digits."""
+    """Edge cases for the free-state fast path."""
+
+    def test_leading_zero_digits_at_power_boundaries(self):
+        length = 64
+        for b in (26, 62):
+            # The zero digit is a nonzero byte in both alphabets.
+            symbols = list(range(1, b + 1))
+            dfa = DFA(flat_fst(symbols), length)
+            for exponent in (0, 5, 6, length - 2, length - 1):
+                for index in (b ** exponent - 1, b ** exponent):
+                    with self.subTest(base=b, exponent=exponent, index=index):
+                        word = numeral_word(index, length, symbols)
+                        self.assertEqual(dfa.unrank(index, length), word)
+                        self.assertEqual(dfa.rank(word), index)
 
     def test_rank_rejects_symbols_outside_the_alphabet(self):
         # A byte outside the alphabet anywhere in a free tail is reported

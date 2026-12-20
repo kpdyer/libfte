@@ -84,8 +84,6 @@ class RegexFormat:
         "max_length",
         "cardinality",
         "_dfa",
-        "_offsets",
-        "_counts",
         "_starts",
         "_fingerprint",
     )
@@ -134,14 +132,11 @@ class RegexFormat:
         # Order the language's slice by length first, then lexicographically
         # within a length. Record where each length starts in the combined rank
         # space.
-        offsets = {}
-        counts = {}
+        starts = []
         cumulative = 0
         for word_length in range(lo, hi + 1):
-            count = dfa.num_words(word_length)
-            offsets[word_length] = cumulative
-            counts[word_length] = count
-            cumulative += count
+            starts.append(cumulative)
+            cumulative += dfa.num_words(word_length)
         if cumulative == 0:
             raise ValueError(
                 f"pattern {pattern!r} has no words with length in [{lo}, {hi}]"
@@ -152,10 +147,7 @@ class RegexFormat:
         self.max_length = hi
         self.cardinality = cumulative
         self._dfa = dfa
-        self._offsets = offsets
-        self._counts = counts
-        # The same offsets in length order, for unrank to bisect.
-        self._starts = list(offsets.values())
+        self._starts = starts
         self._fingerprint = hashlib.sha256(
             b"fte:regex:1|"
             + pattern.encode("utf-8")
@@ -192,7 +184,7 @@ class RegexFormat:
                 f"length {length} outside "
                 f"[{self.min_length}, {self.max_length}]"
             )
-        return self._offsets[length], self._counts[length]
+        return self._starts[length - self.min_length], self._dfa.num_words(length)
 
     def rank(self, value: bytes, /) -> int:
         """Return the rank of a canonical covertext ``value``."""
@@ -205,7 +197,7 @@ class RegexFormat:
                 f"value length {n} outside "
                 f"[{self.min_length}, {self.max_length}]"
             )
-        return self._offsets[n] + self._dfa.rank(value)
+        return self._starts[n - self.min_length] + self._dfa.rank(value)
 
     def unrank(self, index: int, /) -> bytes:
         """Return the canonical covertext at ``index``."""

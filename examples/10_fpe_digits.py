@@ -1,11 +1,9 @@
 #!/usr/bin/env python
-# -*- coding: utf-8 -*-
-"""Example: Format-preserving encryption of a 9-digit identifier.
+"""Format-preserving encryption of a 9-digit identifier.
 
 The deterministic cipher (``ff1``) uses the same input and output format,
-preserving length in place. A 9-digit
-number encrypts to another 9-digit number, so the ciphertext still fits a
-fixed-width field (an account number, a customer id, a batch of tickets).
+preserving length in place. A 9-digit number encrypts to a 9-digit number,
+so the result still fits in a fixed-width field.
 
 The transform is deterministic and unauthenticated: equal plaintexts map to
 equal covertexts, so pass a distinct per-record ``tweak`` (a column name, a row
@@ -32,7 +30,7 @@ def main():
 
     # Synthetic demo identifiers (not real records).
     for account in (b"100000042", b"100000043", b"100000042"):
-        # Same value, two different column contexts -> two different covertexts.
+        # Each column uses its own tweak. The two covertexts can coincide.
         col_a = cipher.encrypt(account, tweak=b"accounts.number")
         col_b = cipher.encrypt(account, tweak=b"orders.account")
 
@@ -41,13 +39,12 @@ def main():
         print(f"  tweak orders.account:   {col_b.decode()}")
 
         assert len(col_a) == 9 and col_a.isdigit()
-        assert col_a != col_b                                 # tweak separation
+        assert len(col_b) == 9 and col_b.isdigit()
         assert cipher.decrypt(col_a, tweak=b"accounts.number") == account
         assert cipher.decrypt(col_b, tweak=b"orders.account") == account
         print()
 
-    print("Note: the repeated input maps to the same covertext under a given")
-    print("tweak (determinism), and to a different one under a different tweak.")
+    print("The repeated input maps to the same covertext for a given tweak.")
     print("Every 9-digit value round-trips to a 9-digit covertext.")
 
 

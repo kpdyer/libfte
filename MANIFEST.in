@@ -2,8 +2,9 @@ include BUILDING.md
 include README.md
 include LICENSE
 include SECURITY.md
+include benchmark.py
 recursive-include docs *.md
+recursive-include examples *.md *.py
 recursive-include fte *.md
 graft tests
-prune tests/__pycache__
 global-exclude *.py[cod]

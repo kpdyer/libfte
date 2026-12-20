@@ -61,6 +61,16 @@ class SliceBoundsTests(unittest.TestCase):
             for r in (offset, offset + count - 1):
                 self.assertEqual(len(fmt.unrank(r)), length)
 
+    def test_empty_slices_share_the_next_offset(self):
+        fmt = fte.RegexFormat(r"^(ab)+$", min_length=3, max_length=7)
+        self.assertEqual(
+            [fmt.slice_bounds(n) for n in range(3, 8)],
+            [(0, 0), (0, 1), (1, 0), (1, 1), (2, 0)],
+        )
+        self.assertEqual(fmt.unrank(0), b"abab")
+        self.assertEqual(fmt.unrank(1), b"ababab")
+        self.assertEqual(fmt.rank(b"ababab"), 1)
+
     def test_slice_bounds_rejects_out_of_range_length(self):
         fmt = fte.RegexFormat(r"^[0-9]+$", length=4)
         with self.assertRaises(ValueError):

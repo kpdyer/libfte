@@ -40,9 +40,10 @@ for a complete provider over decimal strings and its use with `FTE`.
   Equal fingerprints must guarantee identical ranking; the converse is not
   required.
 - `slice_bounds(length) -> (offset, count)`: the first rank and number of values
-  of that length, possibly zero. Together with integer `min_length` and
-  `max_length`, this enables a deterministic cipher to preserve length when
-  both formats have equal fingerprints.
+  of that length. Both must be non-negative integers and the slice must fit
+  within the format's cardinality. Empty slices have count zero. Together
+  with integer `min_length` and `max_length` in the range 0 through `2**32 - 1`,
+  this enables length preservation when both formats have equal fingerprints.
 
 See the [API reference](api.md#choosing-a-cipher) for cipher selection, domain
 requirements, and [plaintext limits](api.md#plaintext-limits).
@@ -66,8 +67,8 @@ intact: editing or normalizing it changes its rank.
 A failure to rank a plaintext becomes `InvalidPlaintextError`; a failure to
 rank covertext becomes `InvalidCovertextError`. A non-integer or negative
 covertext rank raises `FormatContractError` (the corresponding plaintext defect
-raises `InvalidPlaintextError`). Invalid cardinality metadata also raises
-`FormatContractError`.
+raises `InvalidPlaintextError`). Invalid cardinality or length slice metadata
+also raises `FormatContractError`.
 
 With authenticated encryption, an output `unrank()` failure becomes
 `FormatCapacityError`. On the deterministic path it propagates unchanged,

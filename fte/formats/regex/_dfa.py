@@ -8,8 +8,9 @@ The algorithm is based on:
 - "Protocol Misidentification Made Easy with Format-Transforming Encryption"
 """
 
+from bisect import bisect_right
 from itertools import groupby
-from typing import Dict, FrozenSet, List, NamedTuple, Optional, Set, Tuple
+from typing import NamedTuple
 
 __all__ = [
     "DFA",
@@ -67,16 +68,16 @@ class _ParsedFst(NamedTuple):
     :class:`DFA` consumes it.
 
     Attributes:
-        start_state: The automaton's start state.
+        state_count: Number of states, numbered from zero.
         final_states: The accepting states.
         transitions: (src_state, dst_state, symbol) triples.
         symbols: The alphabet, in lexicographic (ranking) order.
     """
 
-    start_state: int
-    final_states: FrozenSet[int]
-    transitions: Tuple[Tuple[int, int, int], ...]
-    symbols: Tuple[int, ...]
+    state_count: int
+    final_states: frozenset[int]
+    transitions: tuple[tuple[int, int, int], ...]
+    symbols: tuple[int, ...]
 
 
 def _parse_att_fst(dfa_str: str) -> _ParsedFst:
@@ -93,12 +94,10 @@ def _parse_att_fst(dfa_str: str) -> _ParsedFst:
             nor a final state, no states, no symbols, or states not numbered
             densely from zero.
     """
-    states_set: Set[int] = set()
-    symbols_set: Set[int] = set()
-    final_states: Set[int] = set()
-    transitions: List[Tuple[int, int, int]] = []
-    start_state = 0
-    start_state_set = False
+    states_set: set[int] = set()
+    symbols_set: set[int] = set()
+    final_states: set[int] = set()
+    transitions: list[tuple[int, int, int]] = []
 
     for line in dfa_str.split('\n'):
         line = line.strip()
@@ -118,16 +117,12 @@ def _parse_att_fst(dfa_str: str) -> _ParsedFst:
             symbols_set.add(symbol)
             transitions.append((src, dst, symbol))
 
-            if not start_state_set:
-                start_state = src
-                start_state_set = True
-
         elif len(parts) == 1:
             # Final state
             final = int(parts[0])
             final_states.add(final)
             states_set.add(final)
-        elif len(parts) > 1:
+        else:
             raise InvalidFSTFormat("Invalid FST format")
 
     if not states_set:
@@ -135,14 +130,14 @@ def _parse_att_fst(dfa_str: str) -> _ParsedFst:
     if not symbols_set:
         raise InvalidFSTFormat("DFA has no symbols")
 
-    # Sort for consistent ordering. The transition table is indexed by raw
-    # state id, so states must be numbered densely from zero.
-    states = sorted(states_set)
-    if states != list(range(len(states))):
+    # Raw state IDs index the transition table. With N distinct IDs,
+    # endpoints 0 and N - 1 guarantee there are no gaps.
+    state_count = len(states_set)
+    if min(states_set) != 0 or max(states_set) != state_count - 1:
         raise InvalidFSTFormat("DFA states must be numbered 0..N-1")
 
     return _ParsedFst(
-        start_state=start_state,
+        state_count=state_count,
         final_states=frozenset(final_states),
         transitions=tuple(transitions),
         symbols=tuple(sorted(symbols_set)),
@@ -173,37 +168,18 @@ class DFA:
     def __init__(self, dfa_str: str, length: int):
         self._length = length
         parsed = _parse_att_fst(dfa_str)
-        self._start_state = parsed.start_state
-        self._num_states = 0
-        self._symbols: List[int] = list(parsed.symbols)
-        self._final_states: Set[int] = set(parsed.final_states)
-        self._symbol_index: List[int] = []        # byte value -> index or -1
-        self._delta: List[List[int]] = []         # transition table
-        self._delta_dense: List[bool] = []        # all-transitions-equal flag
-        # Per state: runs of consecutive symbols sharing a destination, as
-        # (next_state, first_symbol_idx, count) triples in symbol order, or
-        # None when rank/unrank should walk that state symbol by symbol.
-        self._runs: List[Optional[List[Tuple[int, int, int]]]] = []
-        self._T: List[List[int]] = []             # counting table
-        self._free: List[bool] = []               # accepts-everything flag
-
-        self._build_delta(parsed.transitions)
+        # The first transition identifies the start state, even if final
+        # state declarations precede it in the file.
+        self._start_state = parsed.transitions[0][0]
+        self._symbols = parsed.symbols
+        self._final_states = parsed.final_states
+        self._build_delta(parsed)
         self._build_table()
         self._build_free_tail()
 
-    def _build_delta(
-        self, transitions: Tuple[Tuple[int, int, int], ...]
-    ) -> None:
-        """Build the transition table from the parsed transitions."""
-        # One extra dead state absorbs missing transitions. State ids index
-        # the table directly, so the dead state follows the highest real id.
-        max_state = self._start_state
-        for state in self._final_states:
-            max_state = max(max_state, state)
-        for src, dst, _ in transitions:
-            max_state = max(max_state, src, dst)
-        dead_state = max_state + 1
-        self._num_states = dead_state + 1
+    def _build_delta(self, parsed: _ParsedFst) -> None:
+        """Build the transition table with one extra state for missing edges."""
+        dead_state = parsed.state_count
         num_symbols = len(self._symbols)
 
         # Index directly by byte value during construction and ranking. Reject
@@ -218,17 +194,17 @@ class DFA:
 
         # Initialize delta (transition table) to dead state
         self._delta = [
-            [dead_state] * num_symbols for _ in range(self._num_states)
+            [dead_state] * num_symbols for _ in range(dead_state + 1)
         ]
 
         # Fill in transitions
-        for src, dst, symbol in transitions:
+        for src, dst, symbol in parsed.transitions:
             symbol_idx = self._symbol_index[symbol]
             self._delta[src][symbol_idx] = dst
 
     def _build_table(self) -> None:
         """Build T[q][i] = number of accepting paths of length i from state q."""
-        num_states = self._num_states
+        num_states = len(self._delta)
 
         # Initialize T to zeros
         self._T = [[0] * (self._length + 1) for _ in range(num_states)]
@@ -254,10 +230,11 @@ class DFA:
         multi = []    # (q, [(next_state, count), ...])
         max_runs = len(self._symbols) // _RUN_PATH_DIVISOR
         self._delta_dense = [False] * num_states
-        self._runs = [None] * num_states
+        # Each run stores (destination, first symbol index, count).
+        self._runs: list[list[tuple[int, int, int]] | None] = [None] * num_states
         for q in range(num_states):
             row = self._delta[q]
-            counts: Dict[int, int] = {}
+            counts: dict[int, int] = {}
             for next_state in row:
                 counts[next_state] = counts.get(next_state, 0) + 1
             if len(counts) == 1:
@@ -272,7 +249,7 @@ class DFA:
             # states that can pass the run threshold pay for the grouping.
             if len(counts) > max_runs:
                 continue
-            runs: List[Tuple[int, int, int]] = []
+            runs: list[tuple[int, int, int]] = []
             start = 0
             for next_state, group in groupby(row):
                 count = len(list(group))
@@ -351,12 +328,12 @@ class DFA:
 
         That is ``tail``'s value as a base-``b`` numeral.
         """
-        # Deleting the alphabet's bytes leaves any byte outside it.
-        if tail.translate(None, self._alphabet):
-            self._reject_symbol(tail)
         b = len(self._alphabet)
         if b == 256:
             return int.from_bytes(tail, "big")
+        # Deleting the alphabet's bytes leaves any byte outside it.
+        if tail.translate(None, self._alphabet):
+            self._reject_symbol(tail)
         digits = tail.translate(self._digit_of)
         powers = self._powers
         value = 0
@@ -365,7 +342,8 @@ class DFA:
                 part = digits[start:start + _INT_PARSE_CHUNK]
                 value = value * powers[len(part)] + int(part, b)
             return value
-        # No C-level parser for this base: Horner over small-int chunks.
+        # Skip leading zero digits before processing chunks in Python.
+        digits = digits.lstrip(b"\0")
         chunk = len(self._chunk_powers)
         for start in range(0, len(digits), chunk):
             part = digits[start:start + chunk]
@@ -393,10 +371,14 @@ class DFA:
         if self._format_code is not None:
             numeral = format(c, f"0{m}{self._format_code}")
             return numeral.encode("ascii").translate(self._symbol_of)
-        # No C-level writer for this base. Peel one chunk of digits at a time
-        # off the top of ``c`` (the first chunk takes the remainder), then
-        # split each chunk's small quotient into digits.
+        # Convert only significant digits, then pad before translating.
+        # Search from b**1 so even rank zero gets one digit.
         powers = self._powers
+        width = m
+        if c < powers[m - 1]:
+            m = bisect_right(powers, c, 1, m)
+
+        # Peel one chunk at a time off the top of c, then split into digits.
         chunk_powers = self._chunk_powers
         chunk = len(chunk_powers)
         pos = m - (m % chunk or chunk)
@@ -408,7 +390,7 @@ class DFA:
             v, c = divmod(c, powers[pos])
             chunks.append(v)
         digits += [v // p % b for v in chunks for p in chunk_powers]
-        return bytes(digits).translate(self._symbol_of)
+        return bytes(digits).rjust(width, b"\0").translate(self._symbol_of)
 
     def rank(self, X: bytes) -> int:
         """Return the lexicographic rank of ``X`` among words of its own length.
@@ -453,7 +435,7 @@ class DFA:
         # keep the running total narrow for most of the additions. The inner
         # non-dense loop also accumulates into a small local before appending,
         # instead of repeatedly widening the grand total.
-        terms = []
+        terms: list[int] = []
         append = terms.append
 
         for i in range(1, n + 1):
@@ -474,7 +456,7 @@ class DFA:
                 # Optimized: all transitions from q go to same state
                 if symbol_idx:
                     append(T[delta_q[0]][col] * symbol_idx)
-            elif runs[q] is None:
+            elif (state_runs := runs[q]) is None:
                 # Standard Goldberg-Sipser ranking
                 s = 0
                 for j in range(symbol_idx):
@@ -487,7 +469,7 @@ class DFA:
                 # ``count * T[next_state][col]`` in one multiply, and the run
                 # containing ``symbol_idx`` contributes its prefix.
                 s = 0
-                for next_state, start, count in runs[q]:
+                for next_state, start, count in state_runs:
                     if start + count <= symbol_idx:
                         v = T[next_state][col]
                         if v:
@@ -566,7 +548,7 @@ class DFA:
                     char_idx, c = divmod(c, divisor)
                 else:
                     char_idx = 0
-            elif runs[q] is None:
+            elif (state_runs := runs[q]) is None:
                 # Standard Goldberg-Sipser unranking
                 char_idx = 0
                 state = delta_q[0]
@@ -580,7 +562,7 @@ class DFA:
                 # Run-grouped unranking: skip whole runs whose block of
                 # ``count`` equal thresholds lies below ``c``, then locate the
                 # symbol inside the absorbing run with a single divmod.
-                for state, start, count in runs[q]:
+                for state, start, count in state_runs:
                     threshold = T[state][col]
                     if not threshold:
                         continue

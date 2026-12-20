@@ -154,8 +154,9 @@ fingerprint and therefore the encryption mapping.
 
 ## Implementation
 
-[format.py](format.py) implements the provider using the Goldberg-Sipser ranker
-in [_dfa.py](_dfa.py). The DFA implementation is private. To implement another
-format, see the
+[format.py](format.py) implements the provider. It checks the byte-regex
+dialect in [_syntax.py](_syntax.py) before compilation and uses the
+Goldberg-Sipser ranker in [_dfa.py](_dfa.py). Both helpers are private.
+To implement another format, see the
 [provider contract](../../../docs/formats.md) and
 [custom provider example](../../../examples/08_custom_format.py).

@@ -8,6 +8,10 @@ Their documented constructors, methods, and properties form the stable public
 API. `fte.__version__` reports the installed version. The provider aliases in
 `fte.formats` and `fte.formats.regex.RegexFormat` remain supported.
 
+Recreate formats and engines from their original settings after upgrading.
+Pickled instances depend on private fields and can fail to load across
+versions, even when the encrypted data remains compatible.
+
 Direct imports from `fte.frame` and `fte.formats.regex.dfa` are deprecated.
 Both modules retain their existing exported functions, classes, and exceptions
 during migration and emit `DeprecationWarning` when first imported. They will

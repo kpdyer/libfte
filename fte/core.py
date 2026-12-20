@@ -8,7 +8,8 @@ from __future__ import annotations
 
 import hashlib
 import warnings
-from typing import Generic, TypeVar
+from collections.abc import Callable, Sized
+from typing import Generic, Protocol, TypeVar, cast
 
 from fte import _frame as frame
 from fte._encrypter import DecryptionError, Encrypter
@@ -70,10 +71,15 @@ _FF1_DOMAIN_FLOOR = 1_000_000
 _DETERMINISTIC_TWEAK_PREFIX = b"fte:v2:ff1:1|"
 
 
+class _IntegerCipher(Protocol):
+    def encrypt_int(self, x: int, /, *, domain: int, tweak: bytes) -> int: ...
+    def decrypt_int(self, y: int, /, *, domain: int, tweak: bytes) -> int: ...
+
+
 def _load_ff1():
     """Import ``ffx.FF1`` lazily so ``import fte`` does not pay for libffx."""
 
-    from ffx import FF1
+    from ffx import FF1  # type: ignore[import-untyped]
 
     return FF1
 
@@ -152,15 +158,14 @@ class FTE(Generic[Plaintext, Covertext]):
         "_output_format",
         "_input_is_bytes",
         "_cipher_mode",  # "aes-ctr-hmac" | "deterministic"
-        "_cipher",       # the deterministic cipher object, else None
-        "_encrypter",    # the AE encrypter, else None
-        "_preserve_length",
-        "_tweak_base",   # deterministic effective-tweak stem, else None
+        "_cipher",       # deterministic mode only
+        "_encrypter",    # authenticated mode only
+        "_slice_bounds",
+        "_tweak_base",   # deterministic mode only
         "_n_in",         # finite input cardinality, else None
         "_n_out",        # finite output cardinality, else None
-        # AE-path resource / capacity machinery:
+        # Plaintext and frame size limits
         "_resource_max",
-        "_capacity_limit",
         "_max_plaintext_bytes",
         "_max_frame_bytes",
     )
@@ -178,7 +183,7 @@ class FTE(Generic[Plaintext, Covertext]):
         if output_format is None:
             raise ValueError("output_format is required")
         if input_format is None:
-            input_format = BytesFormat()
+            input_format = cast(RankedFormat[Plaintext], BytesFormat())
 
         self._validate_format(input_format, "input_format")
         self._validate_format(output_format, "output_format")
@@ -253,16 +258,10 @@ class FTE(Generic[Plaintext, Covertext]):
         self._output_format = output_format
         self._input_is_bytes = input_is_bytes
         self._cipher_mode = cipher_mode
-        self._preserve_length = False  # set by _init_deterministic if inferred
+        self._slice_bounds: Callable[[int], tuple[int, int]] | None = None
         self._n_in = n_in
         self._n_out = n_out
-        self._cipher = None
-        self._encrypter = None
-        self._tweak_base = None
-        self._resource_max = None
-        self._capacity_limit = None
-        self._max_plaintext_bytes = None
-        self._max_frame_bytes = None
+        self._max_plaintext_bytes: int | None = None
 
         if cipher_mode == "deterministic":
             self._init_deterministic(cipher, key, fp_in, fp_out)
@@ -342,27 +341,13 @@ class FTE(Generic[Plaintext, Covertext]):
                 "bytes fingerprint"
             )
 
-        # Length preservation is inferred, not requested: when the input and
-        # output are the same format and it can name its per-length slices,
-        # permute each length in place so a value keeps its length. Otherwise
-        # (cross-format, or a format with no slice_bounds) permute over the
-        # whole cardinality.
-        preserve_length = (
-            fp_in == fp_out
-            and callable(getattr(self._input_format, "slice_bounds", None))
-            and type(getattr(self._input_format, "min_length", None)) is int
-            and type(getattr(self._input_format, "max_length", None)) is int
-        )
-        self._preserve_length = preserve_length
+        # Equal formats can preserve length if the input exposes rank slices.
+        if fp_in == fp_out:
+            self._slice_bounds = self._checked_slice_bounds(self._n_in)
 
-        # The format-preserving floor is always enforced: FF1 is insecure over a
-        # domain small enough to brute-force, so a too-small domain is refused
-        # rather than made opt-outable.
-        # The strength of a deterministic map is bounded by the input space,
-        # so the floor applies to n_in (n_in <= n_out, so n_out clears it too).
-        if preserve_length:
-            self._check_slice_domains(_FF1_DOMAIN_FLOOR)
-        elif self._n_in < _FF1_DOMAIN_FLOOR:
+        # The input is the smaller domain. Check its size globally or, for
+        # length preservation, separately for each nonempty slice above.
+        if self._slice_bounds is None and self._n_in < _FF1_DOMAIN_FLOOR:
             raise SmallDomainError(
                 f"input domain {self._n_in} is below the format-preserving "
                 f"floor {_FF1_DOMAIN_FLOOR}; enlarge the input format"
@@ -375,14 +360,14 @@ class FTE(Generic[Plaintext, Covertext]):
                 raise ValueError(
                     "cipher='ff1' requires a 16, 24, or 32 byte key"
                 )
-            self._cipher = FF1(key)
+            self._cipher: _IntegerCipher = FF1(key)
         else:
-            self._cipher = cipher
+            self._cipher = cast(_IntegerCipher, cipher)
 
         # Length-prefix the fingerprints so the digest input is injective in
         # (fp_in, fp_out, mode) even for fingerprints containing separator
         # bytes or of unusual lengths.
-        mode_tag = b"L" if preserve_length else b"G"
+        mode_tag = b"L" if self._slice_bounds is not None else b"G"
         self._tweak_base = hashlib.sha256(
             _DETERMINISTIC_TWEAK_PREFIX
             + len(fp_in).to_bytes(4, "big")
@@ -392,20 +377,41 @@ class FTE(Generic[Plaintext, Covertext]):
             + mode_tag
         ).digest()
 
-    def _check_slice_domains(self, floor: int) -> None:
+    def _checked_slice_bounds(
+        self, cardinality: int
+    ) -> Callable[[int], tuple[int, int]] | None:
         fmt = self._input_format
-        lo = fmt.min_length
-        hi = fmt.max_length
+        bounds = getattr(fmt, "slice_bounds", None)
+        if not callable(bounds):
+            return None
+        lo = getattr(fmt, "min_length", None)
+        if type(lo) is not int:
+            return None
+        hi = getattr(fmt, "max_length", None)
+        if type(hi) is not int:
+            return None
+        if not 0 <= lo <= hi < 2**32:
+            raise FormatContractError("invalid length range for length slices")
+
         offending = []
         for length in range(lo, hi + 1):
-            _, count = fmt.slice_bounds(length)
-            if 0 < count < floor:
+            try:
+                offset, count = bounds(length)
+            except Exception as exc:
+                raise FormatContractError(f"invalid slice at length {length}") from exc
+            if (
+                type(offset) is not int or type(count) is not int
+                or offset < 0 or count < 0 or offset + count > cardinality
+            ):
+                raise FormatContractError(f"invalid slice at length {length}")
+            if 0 < count < _FF1_DOMAIN_FLOOR:
                 offending.append(length)
         if offending:
             raise SmallDomainError(
                 f"length slices {offending} are below the format-preserving "
-                f"floor {floor}; widen the alphabet or raise the minimum length"
+                f"floor {_FF1_DOMAIN_FLOOR}; widen the alphabet or raise the minimum length"
             )
+        return bounds
 
     def _init_ae_capacity(self, max_plaintext_bytes: int | None) -> None:
         if self._input_is_bytes:
@@ -418,14 +424,10 @@ class FTE(Generic[Plaintext, Covertext]):
                 else max_plaintext_bytes
             )
             if cardinality is None:
-                capacity_limit = None
                 effective = resource_max
             else:
-                capacity_limit = min(
-                    frame.capacity_plaintext_limit(
-                        cardinality, self._CIPHERTEXT_EXPANSION
-                    ),
-                    self._ENCRYPTER_MAX_PLAINTEXT_BYTES,
+                capacity_limit = frame.capacity_plaintext_limit(
+                    cardinality, self._CIPHERTEXT_EXPANSION
                 )
                 if capacity_limit < 0:
                     raise FormatCapacityError(
@@ -435,7 +437,6 @@ class FTE(Generic[Plaintext, Covertext]):
                 effective = min(resource_max, capacity_limit)
 
             self._resource_max = resource_max
-            self._capacity_limit = capacity_limit
             self._max_plaintext_bytes = effective
             self._max_frame_bytes = effective + 1 + self._CIPHERTEXT_EXPANSION
             return
@@ -453,8 +454,6 @@ class FTE(Generic[Plaintext, Covertext]):
                 "for the 'aes-ctr-hmac' cipher"
             )
         max_pt_bytes = ((self._n_in - 1).bit_length() + 7) // 8
-        self._resource_max = max_pt_bytes
-        self._capacity_limit = max_pt_bytes
         self._max_plaintext_bytes = max_pt_bytes
         self._max_frame_bytes = max_pt_bytes + 1 + self._CIPHERTEXT_EXPANSION
 
@@ -500,7 +499,7 @@ class FTE(Generic[Plaintext, Covertext]):
         ``slice_bounds``). Always false for the ``aes-ctr-hmac`` cipher.
         """
 
-        return self._preserve_length
+        return self._slice_bounds is not None
 
     @property
     def max_plaintext_bytes(self) -> int | None:
@@ -551,90 +550,74 @@ class FTE(Generic[Plaintext, Covertext]):
             r = self._input_format.rank(plaintext)
         except Exception as exc:
             raise InvalidPlaintextError("invalid plaintext") from exc
+        assert self._n_in is not None
         if type(r) is not int or not 0 <= r < self._n_in:
             raise InvalidPlaintextError(
                 "plaintext rank is outside the input format's rank space"
             )
         return r
 
-    # ---- deterministic path ------------------------------------------ #
-    def _encrypt_deterministic(self, plaintext: Plaintext, tweak: bytes):
-        if self._preserve_length:
-            return self._encrypt_preserve_length(plaintext, tweak)
-
-        r = self._rank_plaintext(plaintext)
-        c = self._cipher.encrypt_int(
-            r, domain=self._n_out, tweak=self._tweak_base + tweak
-        )
-        return self._output_format.unrank(c)
-
-    def _decrypt_deterministic(self, covertext: Covertext, tweak: bytes):
-        if self._preserve_length:
-            # The preserve-length path re-derives the rank inside its own
-            # slice; ranking the whole covertext here first would be wasted.
-            return self._decrypt_preserve_length(covertext, tweak)
+    def _rank_covertext(self, covertext: Covertext) -> int:
         try:
-            r = self._output_format.rank(covertext)
+            index = self._output_format.rank(covertext)
         except Exception as exc:
             raise InvalidCovertextError("invalid covertext") from exc
-        if type(r) is not int or r < 0:
+        if type(index) is not int or index < 0:
             raise FormatContractError(
                 "format.rank() must return a non-negative integer"
             )
-        if r >= self._n_out:
+        if self._n_out is not None and index >= self._n_out:
             raise InvalidCovertextError("invalid covertext")
-        x = self._cipher.decrypt_int(
-            r, domain=self._n_out, tweak=self._tweak_base + tweak
-        )
-        if x >= self._n_in:
-            # The output space is larger than the input space; this ciphertext
-            # deciphers outside the valid inputs, so it was never a covertext.
-            raise InvalidCovertextError("invalid covertext")
-        return self._input_format.unrank(x)
+        return index
 
-    def _encrypt_preserve_length(self, plaintext: Plaintext, tweak: bytes):
-        fmt = self._input_format
-        try:
-            length = len(plaintext)
-        except TypeError as exc:
-            raise InvalidPlaintextError("plaintext has no length") from exc
-        try:
-            offset, count = fmt.slice_bounds(length)
-            r = fmt.rank(plaintext) - offset
-        except Exception as exc:
-            raise InvalidPlaintextError("invalid plaintext") from exc
-        if count <= 0 or not 0 <= r < count:
-            raise InvalidPlaintextError(
-                "plaintext is not in the length slice it claims"
-            )
-        call_tweak = self._tweak_base + length.to_bytes(4, "big") + tweak
-        c = self._cipher.encrypt_int(r, domain=count, tweak=call_tweak)
-        return fmt.unrank(offset + c)
+    # ---- deterministic path ------------------------------------------ #
+    def _deterministic_domain(
+        self, value: object, tweak: bytes, error: type[FTEError]
+    ) -> tuple[int, int, bytes]:
+        """Return the rank offset, domain size and tweak for this value."""
+        if self._slice_bounds is None:
+            assert self._n_out is not None
+            return 0, self._n_out, self._tweak_base + tweak
 
-    def _decrypt_preserve_length(self, covertext: Covertext, tweak: bytes):
-        fmt = self._input_format
         try:
-            length = len(covertext)
-        except TypeError as exc:
-            raise InvalidCovertextError("invalid covertext") from exc
-        try:
-            offset, count = fmt.slice_bounds(length)
+            length = len(cast(Sized, value))
+            offset, count = self._slice_bounds(length)
+            length_tag = length.to_bytes(4, "big")
         except Exception as exc:
-            raise InvalidCovertextError("invalid covertext") from exc
+            raise error("invalid length for format") from exc
         if count <= 0:
+            raise error("empty length slice")
+        return offset, count, self._tweak_base + length_tag + tweak
+
+    def _encrypt_deterministic(self, plaintext: Plaintext, tweak: bytes) -> Covertext:
+        offset, count, call_tweak = self._deterministic_domain(
+            plaintext, tweak, InvalidPlaintextError
+        )
+        rank = self._rank_plaintext(plaintext) - offset
+        if not 0 <= rank < count:
+            raise InvalidPlaintextError("plaintext is outside its length slice")
+        c = self._cipher.encrypt_int(rank, domain=count, tweak=call_tweak)
+        return self._output_format.unrank(offset + c)
+
+    def _decrypt_deterministic(self, covertext: Covertext, tweak: bytes) -> Plaintext:
+        offset, count, call_tweak = self._deterministic_domain(
+            covertext, tweak, InvalidCovertextError
+        )
+        rank = self._rank_covertext(covertext) - offset
+        if not 0 <= rank < count:
             raise InvalidCovertextError("invalid covertext")
-        try:
-            r = fmt.rank(covertext) - offset
-        except Exception as exc:
-            raise InvalidCovertextError("invalid covertext") from exc
-        if not 0 <= r < count:
+        x = self._cipher.decrypt_int(rank, domain=count, tweak=call_tweak)
+        # A larger output space can decode to a rank outside the input.
+        assert self._n_in is not None
+        index = offset + x
+        if index >= self._n_in:
             raise InvalidCovertextError("invalid covertext")
-        call_tweak = self._tweak_base + length.to_bytes(4, "big") + tweak
-        x = self._cipher.decrypt_int(r, domain=count, tweak=call_tweak)
-        return fmt.unrank(offset + x)
+        return self._input_format.unrank(index)
 
     # ---- AE path ------------------------------------------------------ #
     def _encrypt_ae(self, plaintext: Plaintext) -> Covertext:
+        assert self._max_plaintext_bytes is not None
+        pt_bytes: bytes
         if self._input_is_bytes:
             if not isinstance(plaintext, bytes):
                 raise TypeError("plaintext must be bytes")
@@ -647,10 +630,7 @@ class FTE(Generic[Plaintext, Covertext]):
                 raise MessageTooLargeError(
                     "plaintext exceeds the configured max_plaintext_bytes"
                 )
-            if (
-                self._capacity_limit is not None
-                and len(pt_bytes) > self._capacity_limit
-            ):
+            if len(pt_bytes) > self._max_plaintext_bytes:
                 raise FormatCapacityError(
                     "format cannot represent every encrypted payload at this "
                     "length"
@@ -678,20 +658,8 @@ class FTE(Generic[Plaintext, Covertext]):
             and len(covertext) > self._max_frame_bytes
         ):
             raise InvalidCovertextError("invalid covertext")
-        try:
-            index = self._output_format.rank(covertext)
-        except Exception as exc:
-            raise InvalidCovertextError("invalid covertext") from exc
-
-        if type(index) is not int or index < 0:
-            raise FormatContractError(
-                "format.rank() must return a non-negative integer"
-            )
-        # These size guards stay lazy per call: a precomputed 256**N rank bound
-        # would make __init__ cost and retained memory linear in
-        # max_plaintext_bytes, while these checks are cheap on every decrypt.
-        if self._n_out is not None and index >= self._n_out:
-            raise InvalidCovertextError("invalid covertext")
+        index = self._rank_covertext(covertext)
+        # Reject oversized ranks before doing arithmetic on a huge integer.
         if index.bit_length() > 8 * self._max_frame_bytes + 1:
             raise InvalidCovertextError("invalid covertext")
         if frame.rank_byte_length(index) > self._max_frame_bytes:
@@ -709,12 +677,12 @@ class FTE(Generic[Plaintext, Covertext]):
         except DecryptionError:
             pt_bytes = None
         if pt_bytes is None:
-            # Raised outside the handler: pre-MAC header detail must not chain
-            # into public errors, so neither __cause__ nor __context__ is set.
+            # Raise outside the handler to keep backend errors out of the chain.
             raise InvalidCovertextError("invalid covertext") from None
 
         if self._input_is_bytes:
-            return pt_bytes
+            return cast(Plaintext, pt_bytes)
+        assert self._n_in is not None
         if len(pt_bytes) != self._max_plaintext_bytes:
             raise InvalidCovertextError("invalid covertext")
         r = int.from_bytes(pt_bytes, "big")

@@ -1,6 +1,5 @@
 #!/usr/bin/env python
-# -*- coding: utf-8 -*-
-"""Example: Writing a custom format provider.
+"""Write a custom format provider.
 
 FTE's one extension point is the ranked format: any object with reversible
 ``rank()`` / ``unrank()`` methods. No inheritance or registration is needed,
@@ -14,9 +13,17 @@ import fte
 
 
 class DecimalText:
-    """Ranked format over canonical decimal strings: rank N <-> str(N)."""
+    """Canonical decimal strings of up to 128 digits, including zero."""
+
+    # Bound conversions in both directions and let FTE calculate its capacity.
+    max_digits = 128
+    cardinality = 10**max_digits
 
     def rank(self, value: str, /) -> int:
+        if not isinstance(value, str):
+            raise TypeError("value must be a string")
+        if len(value) > self.max_digits:
+            raise ValueError("too many digits")
         if not value.isascii() or not value.isdigit():
             raise ValueError("not canonical decimal text")
         if value != "0" and value.startswith("0"):
@@ -24,7 +31,7 @@ class DecimalText:
         return int(value)
 
     def unrank(self, index: int, /) -> str:
-        if type(index) is not int or index < 0:
+        if type(index) is not int or not 0 <= index < self.cardinality:
             raise ValueError("invalid rank")
         return str(index)
 

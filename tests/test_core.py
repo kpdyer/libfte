@@ -51,7 +51,7 @@ class Tests(unittest.TestCase):
         ranks = [bytes_to_rank(value) for value in values]
 
         self.assertEqual(len(set(ranks)), len(values))
-        for value, rank in zip(values, ranks):
+        for value, rank in zip(values, ranks, strict=True):
             self.assertEqual(rank_to_bytes(rank), value)
         for rank in range(10_000):
             self.assertEqual(bytes_to_rank(rank_to_bytes(rank)), rank)
@@ -248,8 +248,7 @@ class Tests(unittest.TestCase):
             cipher.decrypt(covertext)
 
     def test_decrypt_errors_carry_no_pre_mac_detail(self):
-        # The encrypter reads the header's length field before verifying the
-        # MAC, so its error must not chain into the public exception.
+        # Backend errors must not chain into the public exception.
         cipher = fte.FTE(output_format=HexFormat(), key=KEY)
         ciphertext = cipher._encrypter.encrypt(b"hello")
 

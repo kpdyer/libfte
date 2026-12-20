@@ -2,9 +2,8 @@
 
 A provider is the one thing you supply to the engine to choose what covertext
 looks like. :mod:`~fte.formats.base` defines the contract every provider
-implements. Each provider lives in its own subpackage;
-:mod:`~fte.formats.regex` is the built-in reference implementation and the
-subpackage to copy for a new provider.
+implements. :class:`BytesFormat` ranks raw bytes and :class:`RegexFormat`
+ranks a finite language defined by a byte pattern.
 
     >>> import fte
     >>> from fte.formats import RegexFormat
@@ -12,8 +11,13 @@ subpackage to copy for a new provider.
     ...                  key=b"0123456789abcdef" * 2)  # demo key; 32 bytes
 """
 
+from typing import TYPE_CHECKING
+
 from fte.formats.base import RankedFormat
 from fte.formats.bytes import BytesFormat
+
+if TYPE_CHECKING:
+    from fte.formats.regex import RegexFormat
 
 
 __all__ = ["BytesFormat", "RankedFormat", "RegexFormat"]

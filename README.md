@@ -94,6 +94,10 @@ see the [deterministic FTE example](https://github.com/kpdyer/libfte/blob/master
   covertext intact: normalization, editing, or concatenation changes its rank.
 - Version 0.4.x uses a different wire format from 0.3.x and earlier. Both
   endpoints must use compatible versions and ranked-format orderings.
+- `regex2dfa` 0.2.1 miscompiled some patterns, including `^(a|ab|abc)+$`,
+  which changed their rankings. This release requires 0.2.2 or later. If you
+  used an affected pattern, keep the original environment to decrypt existing
+  data and re-encrypt it with the corrected ordering.
 
 See the [security model and reporting policy](https://github.com/kpdyer/libfte/blob/master/SECURITY.md)
 for key usage, nonce limits, and decryption behavior.

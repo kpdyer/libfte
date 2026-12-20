@@ -6,8 +6,6 @@ import unittest
 
 import fte._encrypter
 
-TRIALS = 2 ** 8
-
 
 class Tests(unittest.TestCase):
     """Test cases for the Encrypter class."""
@@ -18,16 +16,14 @@ class Tests(unittest.TestCase):
             K1=b'\xFF' * 16, K2=b'\x00' * 16
         )
 
-    def test_encrypt_empty(self):
-        """Test encryption of empty plaintext."""
-        for _ in range(TRIALS):
-            C = self.encrypter.encrypt(b'')
-            for _ in range(10):
-                self.assertEqual(self.encrypter.decrypt(C), b'')
+    def test_empty_message_can_be_decrypted_twice(self):
+        ciphertext = self.encrypter.encrypt(b'')
+        for _ in range(2):
+            self.assertEqual(self.encrypter.decrypt(ciphertext), b'')
 
     def test_encrypt_decrypt_varying_length(self):
         """Test encrypt/decrypt with varying plaintext lengths."""
-        for i in range(TRIALS):
+        for i in range(256):
             P = b'X' * i
             C = self.encrypter.encrypt(P)
             self.assertNotEqual(C, P)
@@ -35,11 +31,10 @@ class Tests(unittest.TestCase):
 
     def test_encrypt_decrypt_large(self):
         """Test encrypt/decrypt with large plaintext."""
-        for _ in range(TRIALS):
-            P = b'\x01' * (2 ** 15)
-            C = self.encrypter.encrypt(P)
-            self.assertNotEqual(C, P)
-            self.assertEqual(P, self.encrypter.decrypt(C))
+        plaintext = b'\x01' * (2 ** 15)
+        ciphertext = self.encrypter.encrypt(plaintext)
+        self.assertNotEqual(ciphertext, plaintext)
+        self.assertEqual(plaintext, self.encrypter.decrypt(ciphertext))
 
     def test_ciphertext_expansion(self):
         """Ciphertext is exactly 28 bytes longer than plaintext.

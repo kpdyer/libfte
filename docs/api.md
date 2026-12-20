@@ -204,7 +204,7 @@ invalid key sizes and regex syntax, raise `TypeError` or `ValueError` instead.
 | Exception | Meaning |
 |-----------|---------|
 | `FormatCapacityError` | Insufficient output capacity, or incompatible cardinalities for the chosen cipher |
-| `FormatContractError` | Invalid cardinality metadata or a covertext rank that is not a non-negative integer |
+| `FormatContractError` | Invalid cardinality or length slice metadata, or a covertext rank that is not a non-negative integer |
 | `InvalidCovertextError` | Invalid output value, oversized or malformed frame, failed authentication, or deterministic decryption outside the input domain |
 | `InvalidPlaintextError` | A non-bytes input format cannot rank the plaintext within its domain; non-bytes plaintext given to `BytesFormat` input instead raises `TypeError` |
 | `MessageTooLargeError` | A bytes plaintext exceeds the resource ceiling |

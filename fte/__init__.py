@@ -31,7 +31,7 @@ from fte.formats import BytesFormat, RankedFormat
 if TYPE_CHECKING:
     from fte.formats.regex import RegexFormat
 
-__version__ = '0.4.0'
+__version__ = '0.4.1'
 __author__ = 'Kevin P. Dyer'
 __email__ = 'kpdyer@gmail.com'
 

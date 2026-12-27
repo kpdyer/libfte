@@ -286,6 +286,20 @@ class Tests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "middle of a pattern"):
                     fte.RegexFormat(pattern, length=2)
 
+    def test_anchor_checks_do_not_depend_on_custom_string_containment(self):
+        class Pattern(str):
+            def __contains__(self, item):
+                return False
+
+        with self.assertRaisesRegex(ValueError, "middle of a pattern"):
+            fte.RegexFormat(Pattern("a^b"), length=2)
+
+    def test_unanchored_patterns_still_validate_atoms(self):
+        self.assertEqual(fte.RegexFormat(r"[a]\x62\.", length=3).unrank(0), b"ab.")
+        for pattern, error in ((r"\x1", "two hex digits"), ("a|", "empty alternative")):
+            with self.subTest(pattern=pattern), self.assertRaisesRegex(ValueError, error):
+                fte.RegexFormat(pattern, length=2)
+
     def test_quantified_anchors_are_rejected(self):
         # Dropping the inner assertion would allow multiple copies of 'a'.
         # Optional anchored groups are rejected as a conservative syntax rule.

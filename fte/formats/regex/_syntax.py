@@ -28,8 +28,10 @@ def _check_pattern_syntax(pattern: str) -> None:
 
     n = len(pattern)
     i = 0
-    # Escapes and classes become one atom, so anchor checks cannot mistake
-    # their literal punctuation for groups, alternatives, or assertions.
+    # Only anchor validation needs tokens. Keep the full scan for str
+    # subclasses that might override containment. Escapes and classes count
+    # as single atoms, even when they contain literal anchor characters.
+    track_anchors = type(pattern) is not str or "^" in pattern or "$" in pattern
     tokens: list[tuple[str, int]] = []
     # Whether the current alternative (since the pattern start, the last '('
     # or the last '|') has no atom yet, and which of those opened it.
@@ -58,7 +60,8 @@ def _check_pattern_syntax(pattern: str) -> None:
                         "two hex digits: regex2dfa reads a shorter one at "
                         "the end of the pattern as a different byte"
                     )
-                tokens.append(("atom", i))
+                if track_anchors:
+                    tokens.append(("atom", i))
                 i += 4
                 empty_alt = False
                 continue
@@ -76,7 +79,8 @@ def _check_pattern_syntax(pattern: str) -> None:
                     "Python's re (the supported escapes are \\n \\t \\r \\0 "
                     "\\xHH \\d \\s \\w and a backslash before punctuation)"
                 )
-            tokens.append(("atom", i))
+            if track_anchors:
+                tokens.append(("atom", i))
             i += 2
             empty_alt = False
             continue
@@ -111,7 +115,8 @@ def _check_pattern_syntax(pattern: str) -> None:
                     "would be matched literally; write the range out instead "
                     "(e.g. '[A-Za-z]')"
                 )
-            tokens.append(("atom", i))
+            if track_anchors:
+                tokens.append(("atom", i))
             i = end + 1
             empty_alt = False
             continue
@@ -121,7 +126,8 @@ def _check_pattern_syntax(pattern: str) -> None:
                 f"in {pattern!r} would be matched literally; write '\\{{' "
                 "or '[{]' for a literal brace"
             )
-        tokens.append((c if c in "()|^$*+?" else "atom", i))
+        if track_anchors:
+            tokens.append((c if c in "()|^$*+?" else "atom", i))
         # Empty alternatives and empty groups. regex2dfa rejects most empty
         # alternatives itself, but one right before ')' silently folds the
         # atom before the group into the alternation ('x(b|)y' becomes
@@ -150,7 +156,8 @@ def _check_pattern_syntax(pattern: str) -> None:
         i += 1
     if empty_alt and alt_start == "|":
         raise ValueError(_empty_alternative(pattern, n))
-    _check_anchors(pattern, tokens)
+    if track_anchors:
+        _check_anchors(pattern, tokens)
 
 
 def _check_anchors(pattern: str, tokens: list[tuple[str, int]]) -> None:

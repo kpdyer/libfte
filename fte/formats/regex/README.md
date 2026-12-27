@@ -27,15 +27,14 @@ them.
 
 ## Fixed vs variable length
 
-Bound the language to the byte lengths this provider will rank:
+`RegexFormat(pattern, length=N)` ranks only words of exactly `N` bytes.
+Every covertext is `N` bytes, so you can parse a stream by reading `N` bytes
+at a time.
 
-- **Fixed length.** `RegexFormat(pattern, length=N)` ranks the words of exactly
-  `N` bytes, so every covertext is `N` bytes. This is the classic fixed-slice
-  behavior, and it makes a stream trivial to parse (fixed-size chunks).
-- **Variable length.** `RegexFormat(pattern, min_length=a, max_length=b)` ranks
-  all matching words whose length is in `[a, b]`, ordered by length and then
-  lexicographically within a length, so covertext length varies with the
-  message. `min_length == max_length` is the fixed case, identical to `length=`.
+`RegexFormat(pattern, min_length=a, max_length=b)` ranks all matching words
+with lengths in `[a, b]`. It orders them by length and then lexicographically
+within each length. The covertext length varies with the message. Setting
+`min_length == max_length` gives the same fixed length as `length=`.
 
 ```python
 # Covertext is a lowercase string somewhere in 40..400 bytes.
@@ -120,9 +119,9 @@ rebinding them):
   a NUL byte. Write `\$$` or `[$]` instead. A pattern ending in a bare
   backslash is rejected for the same reason.
 - Quantified anchors (`^+a`) and any group containing an anchor that is
-  quantified with `*`, `+`, or `?` (`(^a)+`, `((a$)|b)*`, `(^a)?`). This is a
-  conservative syntax rule: regex2dfa discards assertions rather than enforcing
-  them on each repetition. Optional whole-value anchors belong outside the
+  quantified with `*`, `+`, or `?` (`(^a)+`, `((a$)|b)*`, `(^a)?`). The rule
+  is conservative because regex2dfa discards assertions and cannot enforce
+  them on each repetition. Put optional whole-value anchors outside the
   quantified group, as in `^(a)+$`.
 - Empty alternatives (`a|`, `|a`, `a||b`, `(|a)`, `(a|)`): regex2dfa rejects
   most of them, but one right before `)` silently folds the atom before the

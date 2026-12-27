@@ -1,8 +1,8 @@
 # Writing a format provider
 
 A provider maps canonical values to non-negative integer ranks and back.
-`fte.FTE` handles encryption and framing; providers determine the plaintext or
-covertext language. They can serve as `input_format`, `output_format`, or both.
+`fte.FTE` handles encryption and framing. The provider defines the plaintext
+or covertext language. Use it as `input_format`, `output_format`, or both.
 
 ## Terminology
 
@@ -31,14 +31,15 @@ for a complete provider over decimal strings and its use with `FTE`.
 
 ### Metadata
 
-- `cardinality`: the exact positive integer size of `range(cardinality)`.
-  Omit it for an unbounded format. Authenticated encryption permits an unbounded
-  output, but requires cardinality for a non-bytes input. Deterministic
+- `cardinality`: the exact number of values in a finite format. It must be a
+  positive integer. The ranks span `range(cardinality)`.
+  Omit `cardinality` for an unbounded format. Authenticated encryption allows
+  unbounded output but requires cardinality for non-bytes input. Deterministic
   encryption requires finite formats on both sides.
 - `fingerprint`: a stable bytes identifier for the ordering. Required on both
   sides of a deterministic cipher, which binds the identifiers into its tweak.
-  Equal fingerprints must guarantee identical ranking; the converse is not
-  required.
+  Equal fingerprints must guarantee identical rankings. Two formats with
+  the same ranking can have different fingerprints.
 - `slice_bounds(length) -> (offset, count)`: the first rank and number of values
   of that length. Both must be non-negative integers and the slice must fit
   within the format's cardinality. Empty slices have count zero. Together
@@ -58,9 +59,9 @@ requirements, and [plaintext limits](api.md#plaintext-limits).
    key handling, network I/O, or text normalization.
 6. Reject noncanonical values and unsupported indexes.
 
-`FTE` consumes and returns one complete value per message. Keep transport
-framing and streaming outside the provider, and preserve each returned value
-intact: editing or normalizing it changes its rank.
+`FTE` takes and returns one complete value per message. Keep transport
+framing and streaming outside the provider. Editing or normalizing a returned
+value changes its rank.
 
 ### Errors
 
@@ -82,9 +83,9 @@ key, cipher, and any tweak. Equal ranking alone is insufficient for deterministi
 encryption, which also binds the format fingerprints and length mode.
 
 Equivalent regexes, such as `^[ab]+$` and `^(a|b)+$`, have identical rankings for
-the same length bounds. However, `RegexFormat` hashes the **pattern text** into
-its fingerprint. Use the same pattern text and bounds at both endpoints of a
-deterministic cipher; substituting an equivalent pattern can silently change
+the same length bounds. `RegexFormat` hashes the pattern text into its
+fingerprint, so use the same text and bounds at both endpoints of a
+deterministic cipher. Substituting an equivalent pattern can silently change
 the decrypted plaintext. Authenticated encryption does not bind fingerprints
 and can interoperate across equivalent rankings.
 

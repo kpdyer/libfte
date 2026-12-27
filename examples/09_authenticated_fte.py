@@ -1,20 +1,16 @@
 #!/usr/bin/env python
 # -*- coding: utf-8 -*-
-"""Example: Authenticated FTE with the ``aes-ctr-hmac`` cipher.
+"""Encrypt a 12-digit decimal string as hex with ``aes-ctr-hmac``.
 
-This is the authenticated row of the 2x2: the wire-frozen AES-CTR + HMAC path.
-``aes-ctr-hmac`` is randomized and authenticated -- encrypting the same
-plaintext twice yields two different covertexts, and any tampering is detected
-on decrypt. That safety costs a fixed 29-byte frame: a version byte, a 12-byte
-random nonce, and a 16-byte HMAC-SHA256 tag (Encrypt-then-MAC over AES-128-CTR).
+This example uses a structured (non-bytes) input and the fixed wire format
+for authenticated encryption. Encrypting the same plaintext twice produces
+different covertexts, and decryption detects tampering.
 
-Here the input is a structured (non-bytes) format -- a 12-digit decimal string --
-re-encrypted as hex.
-
-Because ``aes-ctr-hmac`` expands by that fixed overhead, the output format must
-have more capacity than the input; you cannot round-trip ``aes-ctr-hmac`` in
-place through one finite format (that is the job of a deterministic cipher, such
-as the ``ff1`` format-preserving cipher).
+The frame adds 29 bytes to each message. It includes a version byte, a
+12-byte random nonce, and a 16-byte HMAC-SHA256 tag (Encrypt-then-MAC over
+AES-128-CTR). The output format needs room for those extra bytes, so a
+single finite format cannot hold both the input and output. For in-place
+encryption, use a deterministic cipher such as ``ff1``.
 """
 
 import os
@@ -53,7 +49,7 @@ def main():
     assert cipher.decrypt(second) == plaintext
     print("\nSame plaintext, two different covertexts -> aes-ctr-hmac is randomized.")
 
-    # Authenticated: any altered covertext is rejected, not silently mangled.
+    # Decryption rejects the altered covertext.
     tampered = hex_out.unrank((hex_out.rank(first) + 1) % hex_out.cardinality)
     try:
         cipher.decrypt(tampered)
@@ -61,7 +57,7 @@ def main():
     except InvalidCovertextError:
         print("A tampered covertext is rejected -> aes-ctr-hmac is authenticated.")
 
-    # Aside: aes-ctr-hmac expands, so the same finite format cannot serve both sides.
+    # The 29-byte overhead rules out a 12-digit output.
     try:
         fte.FTE(input_format=digits, output_format=digits, cipher="aes-ctr-hmac", key=key)
         print("unexpected: in-place aes-ctr-hmac construction succeeded")

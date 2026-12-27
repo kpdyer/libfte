@@ -1,17 +1,16 @@
 """The 2x2 engine matrix: {ff1/object, aes-ctr-hmac} x {input==output, input!=output}.
 
-The matrix exercises :class:`fte.FTE` end to end without the real ``ffx``
-package. The deterministic cells use a duck-typed *toy* cipher object -- any
-object exposing ``encrypt_int(x, *, domain, tweak) -> int`` and
-``decrypt_int(y, *, domain, tweak) -> int`` forming a permutation of
-``range(domain)`` is accepted by the deprecated object-cipher path. These tests
-retain coverage of that behavior during migration. The AE cells use the real,
-wire-frozen authenticated path over :class:`~fte.formats.regex.RegexFormat`.
-The focused deprecation checks also construct the real named ciphers.
+The matrix tests :class:`fte.FTE` end to end without the ``ffx`` package.
+The deterministic cases use a toy cipher to check the deprecated object API
+during migration. This API accepts any object whose
+``encrypt_int(x, *, domain, tweak) -> int`` and
+``decrypt_int(y, *, domain, tweak) -> int`` methods implement a permutation
+of ``range(domain)`` and its inverse. Authenticated cases use the real,
+fixed wire format with :class:`~fte.formats.regex.RegexFormat`. Separate
+deprecation tests also construct the real named ciphers.
 
-The deterministic domain floor (one million) is always enforced, so the formats
-here are *computed* decimal-string languages large enough to clear it, and the
-deterministic assertions sample rather than enumerate.
+The engine requires at least one million values for deterministic encryption.
+These tests compute decimal strings on demand and sample the domain.
 """
 
 import hashlib
@@ -37,11 +36,9 @@ class ToyCipher:
 
     For each ``(domain, tweak)`` it derives an affine map ``x -> (a*x + b) mod
     domain`` with ``a`` coprime to ``domain`` (so it is a genuine bijection),
-    seeded from the key, the tweak, and the domain. It is deterministic in its
-    inputs and separated by tweak -- everything the engine asks of a cipher
-    object and nothing more, in O(1) per call so million-element domains stay
-    cheap. The ``key`` the engine passes to ``FTE`` is ignored: an object cipher
-    carries its own key.
+    seeded from the key, tweak, and domain. Each call takes O(1) time even
+    for million-element domains. Like other cipher objects, it uses its
+    own key and ignores the ``key`` argument to ``FTE``.
     """
 
     def __init__(self, key=b"toy-key"):
@@ -161,7 +158,7 @@ class RangeDigitsFormat:
 
 
 class NoSliceDigitsFormat:
-    """Fixed-length decimal strings with **no** ``slice_bounds`` (no length API).
+    """Fixed-length decimal strings without the ``slice_bounds`` length API.
 
     An equal-fingerprint pair of these exercises the global fallback: the engine
     cannot preserve length, so it permutes the whole cardinality instead.

@@ -103,9 +103,8 @@ def test_out_of_range_ranks_rejected(label):
 
 @pytest.mark.parametrize("label", _IDS)
 def test_fte_end_to_end_or_capacity_rejection(label):
-    # Every corpus format either carries an authenticated frame end to end or
-    # is refused at construction. The frame math decides which, so both
-    # branches are checked against it rather than skipping the small ones.
+    # Check both outcomes against the frame size. The format must carry an
+    # authenticated frame end to end or fail at construction.
     fmt = _format_for(label)
     fits = frame.capacity_plaintext_limit(
         fmt.cardinality, FTE._CIPHERTEXT_EXPANSION
@@ -133,10 +132,9 @@ def test_frozen_dfa_stats_are_accurate(label):
 
 
 def test_corpus_spans_dfa_shapes():
-    # Guard the point of the dfa_* entries: the corpus must keep exercising the
-    # general ranking walk across a wide range of DFA sizes, not only small
-    # flat languages. Thresholds are loose so ordinary edits do not trip them,
-    # but removing the large-DFA entries would.
+    # Keep a range of DFA sizes to test the general ranking walk as well
+    # as flat languages. The thresholds allow ordinary edits but catch the
+    # removal of large automata from the corpus.
     stats = [g["dfa"] for g in _GOLDEN.values()]
     states = [s["states"] for s in stats]
     transitions = [s["transitions"] for s in stats]

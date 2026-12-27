@@ -1,70 +1,72 @@
-# Security Policy
+# Security policy
 
-## Supported Versions
+## Supported versions
 
-Security fixes are applied to the latest released line only. Older versions do
-not receive backported patches, so please upgrade to a supported version.
-
-| Version | Supported          |
-| ------- | ------------------ |
-| 0.4.x   | :white_check_mark: |
-| < 0.4   | :x:                |
+Only the latest release line, 0.4.x, receives security fixes. Please
+upgrade if you're using a version below 0.4. Older versions receive no
+backports.
 
 ## Security model
 
-- **Authenticated encryption** (`cipher="aes-ctr-hmac"`, the default for a
-  bytes input): AES-128-CTR, then HMAC-SHA256 over the nonce and ciphertext
-  truncated to a 128-bit tag (Encrypt-then-MAC). The 32-byte key is split into
-  a 16-byte AES key and a 16-byte MAC key. Each message gets a fresh 12-byte
-  nonce from `os.urandom`; the frame is
-  `version (1) || nonce (12) || ciphertext || tag (16)`.
-- **Nonce bound**: keep the number of messages per key well under 2^32. At
-  2^32 messages the probability of a repeated nonce is about 2^-33, and a
-  repeat exposes the confidentiality of the colliding pair only, never
-  authenticity.
-- **Decryption order**: `decrypt` rejects a covertext outside the format, an
-  impossible rank or length, or a wrong version byte before the tag check, then
-  verifies the tag (constant-time compare) before decrypting anything. The
-  pre-tag rejection timing reveals only what is computable without the key. Do
-  not expose `decrypt` to untrusted callers as a timing oracle.
-- **Deterministic cipher** (`cipher="ff1"` or a cipher object): deterministic
-  and unauthenticated. Equal plaintexts give equal covertexts, so it leaks
-  plaintext equality unless each record gets a distinct `tweak`, and it has no
-  integrity protection. Domains below one million values are refused: the
-  input domain must clear the floor and the output domain must be at least as
-  large (per length slice when length is preserved). Never reuse a key across
-  the two ciphers.
-- **Patterns and lengths are trusted input**: never build a `RegexFormat` from
-  attacker-controlled values. The ranking table takes O(states x length^2)
-  memory, and the DFA state count can be exponential in the pattern.
-- **Covertext format is not a secret**: `rank`/`unrank` need no key, so anyone
-  can re-encode a covertext from one output format into another. This is
-  inherent to FTE; the key protects the plaintext and (with AE) integrity, not
-  the choice of format. With a bytes input the frame length also reveals the
-  plaintext length.
-- **Wire format**: 0.4.x covertexts are not compatible with 0.3.x and earlier,
-  which used a different construction and frame layout; both endpoints must
-  run 0.4.x.
+### Authenticated encryption
 
-## Reporting a Vulnerability
+For bytes input, `cipher="aes-ctr-hmac"` is the default. It splits the 32-byte
+key into a 16-byte AES key and a 16-byte MAC key. Each message gets a fresh
+12-byte nonce from `os.urandom`. The cipher encrypts with AES-128-CTR, then
+computes HMAC-SHA256 over the nonce and ciphertext and truncates the result
+to a 128-bit tag (Encrypt-then-MAC). The frame is
+`version (1) || nonce (12) || ciphertext || tag (16)`.
 
-**Please do not report security vulnerabilities through public GitHub issues,
-pull requests, or discussions.**
+Keep the number of messages per key well under 2^32. At 2^32 messages, the
+probability of a repeated nonce is about 2^-33. A repeat affects only the
+confidentiality of the two messages that share the nonce. Authenticity
+is unaffected.
 
-Report vulnerabilities privately through GitHub's private vulnerability
-reporting:
+Before checking the tag, `decrypt` rejects covertexts outside the format,
+impossible ranks or lengths, and incorrect version bytes. It then verifies
+the tag with a constant-time comparison before decrypting anything. The
+timing of these early rejections reveals only what someone can compute
+without the key. Do not expose `decrypt` to untrusted callers as a timing
+oracle.
 
-1. Go to the repository's [**Security** tab](https://github.com/kpdyer/libfte/security).
-2. Click **Report a vulnerability** to open a private advisory
-   (direct link: <https://github.com/kpdyer/libfte/security/advisories/new>).
-3. Include as much detail as you can:
-   - the affected version(s) and platform,
-   - a description of the issue and its impact,
-   - steps to reproduce or a proof of concept,
-   - any suggested remediation.
+### Deterministic encryption
 
-You will receive a response acknowledging the report. If the issue is
-confirmed, a fix will be prepared and released, and the advisory will be
-published (crediting you unless you prefer to remain anonymous).
+With `cipher="ff1"` or a cipher object, encryption is deterministic and
+provides no authentication or integrity protection. Equal plaintexts give
+equal covertexts under the same key and tweak. Use a distinct `tweak` per
+record to avoid revealing which plaintexts match. Never reuse a key across
+the two ciphers.
 
-Thank you for helping keep this project and its users safe.
+The input domain must contain at least one million values. The output domain
+must be at least as large. When encryption preserves length, these limits
+apply to each nonempty length slice.
+
+### Formats and lengths
+
+Use trusted configuration for patterns and lengths. Never build a
+`RegexFormat` from values an attacker can control. The ranking table takes
+O(states x length^2) memory, and the DFA state count can grow exponentially
+with the pattern.
+
+The choice of covertext format is public. Anyone can use `rank` and `unrank`
+without a key to convert covertext from one output format to another. The
+key protects the plaintext and, with authenticated encryption, its integrity.
+For bytes input, the frame length also reveals the plaintext length.
+
+Both endpoints must run 0.4.x. Versions 0.3.x and earlier used a different
+construction and frame layout, so they cannot read 0.4.x covertexts.
+
+## Reporting a vulnerability
+
+Please [open a private advisory](https://github.com/kpdyer/libfte/security/advisories/new).
+You can also select *Report a vulnerability* on the repository's
+[Security tab](https://github.com/kpdyer/libfte/security). Do not report
+vulnerabilities in public GitHub issues, pull requests, or discussions.
+
+Include as much detail as you can about the affected versions and platform,
+the issue and its impact, and any fixes you suggest. Provide steps to
+reproduce the issue or a proof of concept.
+
+You'll receive an acknowledgement. If the issue is confirmed, a fix will
+be prepared and released. The published advisory will credit you unless
+you prefer to remain anonymous.

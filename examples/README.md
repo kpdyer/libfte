@@ -1,7 +1,8 @@
 # Examples
 
-Install `fte` using the [development setup](../BUILDING.md#development-setup), or
-`python -m pip install fte`, then run a script from the repository root:
+Install `fte` with `python -m pip install fte` or follow the
+[development setup](../BUILDING.md#development-setup). Run each script from
+the repository root.
 
 ```bash
 python examples/01_basic_usage.py
@@ -9,8 +10,8 @@ python examples/01_basic_usage.py
 
 | File | Demonstrates |
 |------|--------------|
-| [01_basic_usage.py](01_basic_usage.py) | Encrypt/decrypt with a shared key; reject a wrong key |
-| [03_regex_formats.py](03_regex_formats.py) | A gallery of covertext formats |
+| [01_basic_usage.py](01_basic_usage.py) | Encrypting and decrypting with a shared key and rejecting a wrong key |
+| [03_regex_formats.py](03_regex_formats.py) | Choosing a covertext format with a regex |
 | [04_variable_length.py](04_variable_length.py) | Variable-length covertext |
 | [05_capacity_calculation.py](05_capacity_calculation.py) | Inspecting format capacity |
 | [06_error_handling.py](06_error_handling.py) | Handling invalid input, capacity errors, and tampering |

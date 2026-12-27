@@ -1,13 +1,13 @@
 #!/usr/bin/env python
 """Format-preserving encryption of a 9-digit identifier.
 
-The deterministic cipher (``ff1``) uses the same input and output format,
-preserving length in place. A 9-digit number encrypts to a 9-digit number,
-so the result still fits in a fixed-width field.
+Using the same 9-digit format for input and output lets ``ff1`` encrypt an
+identifier without changing its length. The result fits the same fixed-width
+field.
 
-The transform is deterministic and unauthenticated: equal plaintexts map to
-equal covertexts, so pass a distinct per-record ``tweak`` (a column name, a row
-id) to keep encryptions of the same value in different contexts independent.
+FF1 is deterministic and unauthenticated. Equal plaintexts map to equal
+covertexts under the same tweak. Use distinct tweaks for different records
+or contexts, such as a row ID or column name.
 """
 
 import os
@@ -18,10 +18,10 @@ import fte
 def main():
     print("=== Format-Preserving Encryption (9-digit identifier) ===\n")
 
-    # ^[0-9]+$ with a fixed length of 9 has 10**9 words, comfortably above the
-    # format-preserving floor of one million (below it, construction refuses).
+    # This format has 10**9 values. FTE requires at least one million for FF1.
     id_format = fte.RegexFormat(r"^[0-9]+$", length=9)
-    key = os.urandom(16)  # FF1 keys are 16/24/32 bytes; NOT an AES-CTR-HMAC key.
+    # Use 16, 24, or 32 bytes for FF1. Never reuse an AES-CTR-HMAC key.
+    key = os.urandom(16)
 
     # Same format in and out -> FPE. Length is preserved automatically.
     cipher = fte.FTE(

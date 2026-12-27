@@ -7,9 +7,8 @@ import unittest
 from pathlib import Path
 
 
-# tests/ sits directly under the checkout, so the project root is one level
-# up. It goes on the child's PYTHONPATH so the child imports *this* fte
-# rather than whichever one happens to be installed.
+# Put the checkout root (one level above tests/) first on the child's
+# PYTHONPATH so it imports the local fte even if another version is installed.
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 
 # Runs in a child interpreter with regex2dfa blocked: sys.modules[name] = None

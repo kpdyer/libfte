@@ -13,11 +13,11 @@ Pickled instances depend on private fields and can fail to load across
 versions, even when the encrypted data remains compatible.
 
 Direct imports from `fte.frame` and `fte.formats.regex.dfa` are deprecated.
-Both modules retain their existing exported functions, classes, and exceptions
-during migration and emit `DeprecationWarning` when first imported. They will
-be removed in a future breaking release; ordinary public API use does not
-import them or emit these warnings. To show deprecation warnings while testing,
-run Python with `-W default::DeprecationWarning`.
+Both modules still export the same functions, classes, and exceptions.
+They emit `DeprecationWarning` on first import. A future breaking release
+will remove both modules. Ordinary use of the public API triggers neither
+import nor warning. To show deprecation warnings in tests, run Python with
+`-W default::DeprecationWarning`.
 
 | Deprecated use | Migration |
 |----------------|-----------|
@@ -63,67 +63,73 @@ fte.FTE(
 |-------------------|----------|-----|
 | `"aes-ctr-hmac"` | Randomized, authenticated encryption with a 29-byte frame overhead | 32 bytes: 16 for AES, 16 for HMAC |
 | `"ff1"` | Deterministic rank permutation using `libffx.FF1`, with no nonce or authentication tag | 16, 24, or 32 bytes |
-| Cipher object **(deprecated)** | A custom permutation with `encrypt_int(x, *, domain, tweak)` and `decrypt_int(y, *, domain, tweak)`; construction emits `DeprecationWarning` | The object owns its key; the required bytes `FTE` key argument is unused |
+| Cipher object (deprecated) | A custom permutation with `encrypt_int(x, *, domain, tweak)` and `decrypt_int(y, *, domain, tweak)`. Construction emits `DeprecationWarning`. | The object uses its own key. `FTE` requires a bytes key argument but ignores it. |
 
-With `cipher=None`, a `BytesFormat` input selects `"aes-ctr-hmac"`. Select
-`cipher="ff1"` explicitly for deterministic, unauthenticated encryption.
-For compatibility, equal bytes fingerprints still infer `"ff1"`, but successful
-construction emits `DeprecationWarning`; this inference will be removed in a
-future breaking release. Adding `cipher="ff1"` preserves existing ciphertexts,
-keys, tweaks, and length behavior. Other format pairs already require an explicit
-cipher. See the [provider contract](formats.md) for custom formats.
+With `cipher=None`, a `BytesFormat` input selects `"aes-ctr-hmac"`. For
+other inputs, `FTE` still infers `"ff1"` if the two formats have identical
+fingerprints of type `bytes`. This emits `DeprecationWarning` on successful
+construction. A future breaking release will remove that inference.
+
+Set `cipher="ff1"` explicitly for deterministic, unauthenticated encryption.
+If `FTE` already infers FF1, adding `cipher="ff1"` preserves existing
+ciphertexts, keys, tweaks, and length behavior. Other format pairs already
+require an explicit cipher. See the [provider contract](formats.md) for
+custom formats.
 
 The deterministic cipher requires finite, fingerprinted formats with input
 cardinality no greater than output cardinality. Its input domain must contain
 at least one million values, or construction raises `SmallDomainError`.
 
-Equal fingerprints infer length preservation when the input provides
-`slice_bounds()` and integer `min_length`/`max_length` attributes. Each nonempty
-length slice must then contain at least one million values. Otherwise the cipher
-permutes the output's whole rank space; decrypting a value that maps outside the
-input space raises `InvalidCovertextError`.
+The deterministic cipher preserves length when both fingerprints match and
+the input provides `slice_bounds()` and integer `min_length`/`max_length`
+attributes. In that case, each nonempty length slice must contain at least
+one million values. Without length preservation, the cipher permutes the
+output's whole rank space. Decrypting a value that maps outside the input
+space raises `InvalidCovertextError`.
 
 `tweak` accepts bytes or bytearray and defaults to empty bytes. A deterministic
 cipher binds it to the formats and length mode. Authenticated encryption has no
 associated-data support and rejects a nonempty tweak. Never reuse keys across
-the two ciphers; see [SECURITY.md](../SECURITY.md).
+the two ciphers. See [SECURITY.md](../SECURITY.md).
 
 ### Migrating custom cipher objects
 
-Passing a cipher object is deprecated. It remains accepted during the migration
-period and produces the same covertexts as before. The deprecation does not
-affect custom [format providers](formats.md).
+`FTE` still accepts deprecated cipher objects during the migration period
+and produces the same covertexts as before. This change does not affect
+custom [format providers](formats.md).
 
 For new data, choose `cipher="ff1"` for deterministic encryption or
 `cipher="aes-ctr-hmac"` for authenticated encryption, and pass the encryption
 key directly to `FTE`. Authenticated encryption also requires enough output
-capacity for its frame; it cannot replace every deterministic configuration.
+capacity for its frame, so it cannot replace every deterministic configuration.
 
 A custom object can implement a different permutation, own a different key, or
-interpret tweaks differently from a built-in cipher. Changing its `cipher`
-argument to `"ff1"` is therefore **not generally ciphertext compatible**.
-Retain the original implementation, its key, format definitions, and tweaks to
-decrypt existing data. Migrate by decrypting with that configuration and
-encrypting with a separately configured named cipher. Keep track of which
-configuration produced each stored value; do not try to identify it by whether
-unauthenticated decryption returns a value in the format. No public replacement
-for arbitrary cipher injection is introduced.
+interpret tweaks differently from a built-in cipher. Switching `cipher` to
+`"ff1"` can make existing ciphertexts unreadable. Keep the original
+implementation, key, format definitions, and tweaks. Use them to decrypt
+existing data, then re-encrypt it with a separately configured named cipher.
+
+Record which configuration produced each stored value. Unauthenticated
+decryption can return a value in the expected format even when you use the
+wrong configuration. There is no public replacement for arbitrary cipher
+injection.
 
 ### Plaintext limits
 
-For a bytes input, the resource ceiling defaults to **1 MiB**. A finite output
-can lower it further: `max_plaintext_bytes` reports the smaller of that ceiling
-and the output's plaintext capacity. An unbounded output uses the ceiling alone.
+For bytes input, the resource ceiling defaults to 1 MiB. With a finite
+output format, `max_plaintext_bytes` reports the smaller of that ceiling
+and the format's plaintext capacity. For unbounded output, only the ceiling
+applies.
 
-Pass `max_plaintext_bytes` to raise or lower the resource ceiling; it must be an
-integer from `0` through `2**32 - 1`. The output's capacity still applies. Zero
+To change the resource ceiling, set `max_plaintext_bytes` to an integer
+from `0` through `2**32 - 1`. The output's capacity still applies. Zero
 allows only an empty plaintext. A format too small for even an empty encrypted
 message is rejected at construction.
 
-Exceeding the resource ceiling raises `MessageTooLargeError`; a message within
-that ceiling but beyond the finite output's capacity raises
-`FormatCapacityError`. The effective limit also bounds accepted encrypted-frame
-lengths during decryption.
+Exceeding the resource ceiling raises `MessageTooLargeError`. A message
+within that ceiling can still exceed the output format's capacity, in which
+case `FTE` raises `FormatCapacityError`. The effective limit also bounds the
+encrypted-frame lengths that decryption accepts.
 
 For an authenticated non-bytes input, the input must be finite. Every rank is
 serialized at the same width `W`, the smallest integer with

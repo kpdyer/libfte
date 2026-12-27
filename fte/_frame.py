@@ -67,7 +67,7 @@ def frame_rank_limit(frame_length: int) -> int:
     """Return the exclusive upper rank bound for version-one frames."""
 
     # 2 * 256 ** (frame_length - 1) == 0x02 followed by frame_length-1 zero
-    # bytes; build it in O(frame_length) rather than exponentiating 256.
+    # bytes. Building it directly in O(frame_length) avoids exponentiation.
     high = int.from_bytes(b"\x02" + b"\x00" * (frame_length - 1), "big")
     return rank_offset(frame_length) + high
 

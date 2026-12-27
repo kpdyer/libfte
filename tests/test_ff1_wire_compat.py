@@ -1,15 +1,15 @@
 """The deterministic (``cipher="ff1"``) wire contract is frozen.
 
-Two things pin it. First, every vector in ``tests/data/ff1_wire_vectors.json``
-was produced by the current libfte and, because the path is deterministic,
-must keep being *produced* as well as decrypted byte for byte. Second, the
-composition tests recompute a covertext by hand -- rank the plaintext, call
-libffx's ``FF1`` directly with the derived tweak, unrank the result -- so a
-change to the tweak derivation, the length-slice arithmetic, or the cipher in
-the loop fails here even if it still round-trips.
+The current version of libfte generated the test vectors in
+``tests/data/ff1_wire_vectors.json``.
+Deterministic encryption must reproduce each covertext byte for byte, and
+decryption must recover the original plaintext.
 
-The tweak derivation is spelled out literally rather than imported from
-:mod:`fte.core`, so that changing it there cannot silently pass.
+The composition tests independently rank the plaintext, call libffx's ``FF1``
+with the derived tweak, and unrank the result. They implement the tweak
+derivation locally, without importing it from :mod:`fte.core`. This catches
+changes to the tweak, length-slice arithmetic, or cipher even when encryption
+and decryption still round-trip.
 """
 
 import hashlib

@@ -1,9 +1,6 @@
 #!/usr/bin/env python
 # -*- coding: utf-8 -*-
-"""Example: Proper error handling.
-
-Handle common input, capacity, and authentication errors.
-"""
+"""Handle common input, capacity, and authentication errors."""
 
 import os
 

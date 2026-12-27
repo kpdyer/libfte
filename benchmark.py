@@ -2,26 +2,22 @@
 # -*- coding: utf-8 -*-
 """Benchmark suite for libfte (Format-Transforming Encryption).
 
-libfte's ranking engine is pure Python, and this script measures the two costs that matter
-when you use it:
+This script measures two costs in libfte's pure Python ranking engine.
 
-  1. Cipher construction:  the one-time cost of compiling a regex into a
-     DFA and pre-computing the ranking tables. Paid once per (regex, length).
-  2. encrypt() / decrypt(): the steady-state cost paid per message. This is
-     dominated by the DFA rank/unrank on large integers, so it grows with the
-     covertext ``length`` (the DFA walk) and with the plaintext size (the
-     magnitude of the integer being ranked): a payload that fills the format's
-     capacity can cost several times more than a short one. Flat alphabets
-     such as ``^[0-9a-f]+$`` convert most of the covertext in one step and
-     grow far more slowly.
+  1. Building a cipher compiles a regex into a DFA and computes the ranking
+     tables once per (regex, length) pair.
+  2. Each call to encrypt() or decrypt() ranks or unranks a large integer.
+     This accounts for most of the time per message. Longer covertexts
+     require more DFA steps and larger plaintexts require wider integers.
+     Filling a format can cost several times as much as encrypting a short
+     message. Flat alphabets such as ``^[0-9a-f]+$`` convert most of the
+     covertext in one step, so their cost grows more slowly.
 
-To show both ends of that range, every format is timed with a short 18-byte
-payload and with a full-capacity payload (``cipher.max_plaintext_bytes``).
-It runs across a range of output formats (binary, hex, words, URLs, ...) and
-also sweeps the covertext ``length`` for one format to show how per-message
-cost scales. One round-trip per format and payload is verified before timing.
-It prints the CPU / OS / Python it ran on, since absolute
-timings only mean something alongside the hardware.
+The script tests several formats (binary, hex, words, URLs, and others) and
+varies the covertext ``length`` for one of them. It checks a round trip
+before timing each format with an 18-byte payload and a full-capacity
+payload (``cipher.max_plaintext_bytes``). The report includes the CPU, OS,
+and Python version so you can compare timings across machines.
 
 Usage:
     python benchmark.py                 # full run
@@ -127,7 +123,6 @@ def _full_payload(cipher):
 
 def _bench_round_trip(cipher, payload, iterations, warmup):
     """Median encrypt / decrypt time for one payload, plus a round-trip check."""
-    # Correctness: the whole benchmark is meaningless if the round-trip is wrong.
     ok = cipher.decrypt(cipher.encrypt(payload)) == payload
 
     # Warm up so first-call overhead does not skew the median.

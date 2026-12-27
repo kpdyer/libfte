@@ -51,9 +51,9 @@ def build_format(pattern: str, spec) -> RegexFormat:
 
 def dfa_stats(pattern: str) -> dict:
     """Size of the minimized DFA for ``pattern``: distinct states, transitions,
-    and alphabet symbols. Computed from ``regex2dfa``'s AT&T FST output (public
-    and stable) rather than any libfte DFA internals, so it documents the
-    corpus's coverage of DFA shapes independently of how the ranker stores them.
+    and alphabet symbols. Use the public, stable AT&T FST output from
+    ``regex2dfa`` so the corpus's DFA coverage stays independent of how
+    libfte stores the automaton.
     """
     fst = regex2dfa.regex2dfa(pattern)
     states: set[str] = set()

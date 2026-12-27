@@ -1,10 +1,10 @@
 """The ranked-format contract that every :mod:`fte.formats` provider implements.
 
-A *ranked format* is the one extension point of :class:`fte.FTE`. It owns nothing
-cryptographic: it is only a deterministic, reversible ordering of the canonical
-values in some covertext language. The engine turns an encrypted message into a
-non-negative integer rank and asks the format to name the value at that rank;
-decryption ranks the value back. See :mod:`fte.formats.regex` for the reference
+A *ranked format* is the only extension point of :class:`fte.FTE`. It defines
+a deterministic, reversible ordering of canonical covertext values. The engine
+handles the cryptography and asks the format for the value at the encrypted
+message's non-negative integer rank. During decryption the format maps the
+value back to its rank. See :mod:`fte.formats.regex` for the reference
 implementation.
 """
 
@@ -36,11 +36,11 @@ class RankedFormat(Protocol[Covertext]):
     The protocol is structural: any object with callable ``rank`` and ``unrank``
     methods conforms, with no need to subclass or import this module at runtime.
 
-    A format may additionally expose a ``cardinality`` attribute, the exact
-    positive size of its contiguous rank space ``range(cardinality)``.
-    Declaring one lets :class:`fte.FTE` reject a message that can never fit
-    *before* it performs any encryption, and the deterministic (FPE) cipher
-    requires it on both formats.
+    A finite format can expose its exact size as a positive integer
+    ``cardinality``. Its ranks then span ``range(cardinality)``. With this
+    information, :class:`fte.FTE` can reject oversized messages before
+    encryption. The deterministic (FPE) cipher requires ``cardinality`` on
+    both formats.
 
     Two further optional conventions serve the deterministic cipher:
 

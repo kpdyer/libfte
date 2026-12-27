@@ -1,11 +1,10 @@
 #!/usr/bin/env python
 # -*- coding: utf-8 -*-
-"""Example: A gallery of regex covertext formats.
+"""Choose a covertext format with a regex.
 
-The pattern you choose denotes the covertext language. The same engine and
-key produce hex strings, alphanumeric tokens, or alternating consonant/vowel
-pairs by swapping the pattern. Format membership does not guarantee natural
-words or a uniform distribution over the language.
+Change the pattern to produce hex strings, alphanumeric tokens, or alternating
+consonant/vowel pairs with the same engine and key. Matching the pattern
+doesn't guarantee natural words or a uniform distribution over the language.
 """
 
 import os

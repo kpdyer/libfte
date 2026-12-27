@@ -61,9 +61,8 @@ class SmallDomainError(FTEError):
     """Raised when a deterministic domain is below the format-preserving floor."""
 
 
-# Domain floors for the deterministic (format-preserving) cipher, mirroring
-# FF1's own refusal to permute a domain that is too small to hide anything
-# (Draft SP 800-38G Rev 1). Always enforced; there is no opt-out.
+# Apply the FF1 minimum domain size (Draft SP 800-38G Rev 1) to every
+# deterministic cipher. Callers cannot lower this limit.
 _FF1_DOMAIN_FLOOR = 1_000_000
 
 # Namespace prefix for the deterministic effective tweak. Bumping it changes the
@@ -77,7 +76,7 @@ class _IntegerCipher(Protocol):
 
 
 def _load_ff1():
-    """Import ``ffx.FF1`` lazily so ``import fte`` does not pay for libffx."""
+    """Defer importing ``ffx.FF1`` until the engine needs it."""
 
     from ffx import FF1  # type: ignore[import-untyped]
 
@@ -91,60 +90,55 @@ class FTE(Generic[Plaintext, Covertext]):
 
         FTE(input_format=..., output_format=..., key=..., cipher=...)
 
-    * ``input_format`` defaults to :class:`~fte.formats.bytes.BytesFormat`, so
-      ``FTE(output_format=fmt, key=key)`` is the classic pipeline: bytes in,
-      the AE cipher, ``fmt`` out.
-    * **FPE is the equal-formats case**: passing the same format as
-      ``input_format`` and ``output_format`` with ``cipher="ff1"`` re-encrypts
-      a value in place. Length is preserved automatically when the
-      format can name its per-length slices (a ``slice_bounds`` method plus
-      integer ``min_length`` / ``max_length``), so a value keeps its length;
-      otherwise the whole language is permuted. See :attr:`preserve_length`.
-    * ``cipher`` is ``"aes-ctr-hmac"``, ``"ff1"``, a duck-typed object exposing
-      ``encrypt_int(x, *, domain, tweak) -> int`` /
-      ``decrypt_int(y, *, domain, tweak) -> int``, or ``None`` to infer it:
-      a bytes input picks ``"aes-ctr-hmac"``; otherwise two formats with equal
-      fingerprints still pick ``"ff1"`` with a :class:`DeprecationWarning`.
-      Pass ``cipher="ff1"`` explicitly to select unauthenticated encryption;
-      anything else must be spelled out.
+    The default ``input_format`` is :class:`~fte.formats.bytes.BytesFormat`.
+    With ``FTE(output_format=fmt, key=key)``, the engine encrypts bytes using
+    authenticated encryption and returns a value in ``fmt``.
 
-    The deterministic cipher refuses a domain below one million (Draft
-    SP 800-38G Rev 1), raising :class:`SmallDomainError`, because FF1 is
-    insecure over a domain small enough to brute-force. There is no opt-out.
+    Set ``cipher`` to ``"aes-ctr-hmac"``, ``"ff1"``, a cipher object, or
+    ``None``. With ``None``, bytes input selects ``"aes-ctr-hmac"``. For other inputs,
+    matching format fingerprints select ``"ff1"`` and trigger a
+    :class:`DeprecationWarning`. All other format pairs require an explicit
+    cipher. Pass ``cipher="ff1"`` explicitly for unauthenticated encryption.
 
-    ``key`` is 32 bytes for ``"aes-ctr-hmac"`` (16 encryption + 16 MAC) and
-    16/24/32 bytes for ``"ff1"``. **Never reuse a key across the two ciphers**:
-    the AE and format-preserving constructions are unrelated and share no
+    Use a 32-byte ``key`` for ``"aes-ctr-hmac"`` (16 bytes for encryption and
+    16 for the MAC) and 16, 24, or 32 bytes for ``"ff1"``. Never reuse a key
+    across the two ciphers. The constructions are unrelated and share no
     security proof.
 
-    ``tweak`` (a per-call keyword on :meth:`encrypt` / :meth:`decrypt`) is only
-    meaningful with the deterministic cipher; the AE path has no
-    associated-data support and rejects a non-empty tweak.
+    Authenticated encryption randomizes each covertext, so encrypting the
+    same plaintext twice produces different covertexts. For non-bytes input,
+    the engine first serializes the rank at a fixed width determined by the
+    input format's cardinality. The frame length then stays the same for
+    every plaintext.
 
-    ``max_plaintext_bytes`` keeps its classic meaning for a bytes input (a
-    resource ceiling and decrypt-side size guard; see the property) and is
-    rejected for a non-bytes input, whose size the format's cardinality
-    already fixes.
+    For bytes input, ``max_plaintext_bytes`` limits plaintext size and bounds
+    the frame length accepted during decryption. Non-bytes inputs reject this
+    argument because their cardinality already fixes the rank width.
 
-    With the ``aes-ctr-hmac`` cipher the covertext is randomized and authenticated, so
-    encrypting the same plaintext twice yields two different covertexts: they
-    are re-drawn per call. This holds for a non-bytes input too, whose rank is
-    serialized at a fixed width (set by the input format's cardinality, so the
-    frame length never depends on the plaintext) and then run through the same
-    randomized AE frame.
+    For format-preserving encryption, pass the same ``input_format`` and
+    ``output_format`` with ``cipher="ff1"``. The cipher preserves length if the
+    format provides ``slice_bounds`` and integer ``min_length`` and
+    ``max_length`` attributes. Otherwise it permutes the whole language. See
+    :attr:`preserve_length`.
 
-    The deterministic (``ff1`` / object) cipher is, by contrast,
-    *deterministic* and *unauthenticated*: equal plaintexts map to equal
-    covertexts, so it leaks plaintext equality, and its effective strength is
-    bounded by the size of the input space rather than by the key, so the
-    one-million floor is enforced on the input domain. Pass a distinct
-    per-record ``tweak`` to separate encryptions.
+    FF1 and cipher objects are deterministic and unauthenticated. Equal
+    plaintexts produce equal covertexts under the same key and tweak. Pass
+    distinct ``tweak`` values for different records. Supply the same keyword
+    argument to :meth:`encrypt` and :meth:`decrypt` for each record.
+    Authenticated encryption has no associated-data support and rejects
+    nonempty tweaks.
 
-    Passing an object with ``encrypt_int()`` / ``decrypt_int()`` is deprecated
-    and emits :class:`DeprecationWarning`. Existing objects retain their behavior
-    and own their key; the ``FTE`` key argument is unused for them. Keep the
-    original object when decrypting old data: switching to a named cipher is
-    not generally ciphertext compatible.
+    The size of the input space limits the strength of deterministic
+    encryption. Small domains are vulnerable to brute force regardless of
+    key size. An input domain below one million values always raises
+    :class:`SmallDomainError` (Draft SP 800-38G Rev 1).
+
+    Passing an object with ``encrypt_int(x, *, domain, tweak) -> int`` and
+    ``decrypt_int(y, *, domain, tweak) -> int`` is deprecated and emits
+    :class:`DeprecationWarning`. Existing objects keep their behavior and
+    use their own keys. The engine ignores the ``FTE`` key argument for these
+    objects. Keep the original object to decrypt old data, since a named
+    cipher may be incompatible with existing ciphertexts.
     """
 
     _FRAME_VERSION = frame.FRAME_VERSION

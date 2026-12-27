@@ -12,10 +12,10 @@ def _check_pattern_syntax(pattern: str) -> None:
     """Reject syntax that regex2dfa would silently misread.
 
     regex2dfa raises its own error for lazy quantifiers, ``(?...)`` groups and
-    malformed patterns, but it reads several other constructs as plain text
-    (or drops them) rather than reporting them. The scanner and anchor checks
-    catch those before compilation; see the ``RegexFormat`` docstring and
-    ``fte/formats/regex/README.md`` for the dialect it enforces.
+    malformed patterns. It silently treats some other constructs as plain text
+    or drops them. The scanner and anchor checks catch those constructs
+    before compilation. See the ``RegexFormat`` docstring and
+    ``fte/formats/regex/README.md`` for the supported dialect.
     """
 
     for i, c in enumerate(pattern):
@@ -165,8 +165,8 @@ def _check_anchors(pattern: str, tokens: list[tuple[str, int]]) -> None:
 
     A group edge is not necessarily a value edge: ``a(^b)`` and ``(a$)b``
     must be rejected too. Check each alternative with the prefix/suffix of
-    its enclosing groups included. Reject quantified anchored groups rather
-    than trying to implement assertion semantics that regex2dfa discards.
+    its enclosing groups included. Reject quantified anchored groups because
+    regex2dfa discards their assertions.
     """
     group_anchors: list[int | None] = [None]
     for j, (token, pos) in enumerate(tokens):

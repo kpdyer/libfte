@@ -1,15 +1,15 @@
 """Authenticated encryption for FTE: AES-CTR + HMAC-SHA256 (Encrypt-then-MAC).
 
-This is the construction from the FTE paper -- AES in counter mode, then an HMAC
-over the ciphertext -- backed by OpenSSL (via ``cryptography`` for AES-CTR and
-the stdlib ``hmac``/``hashlib``, both OpenSSL under the hood). It replaces an
-AES-CTR + HMAC-SHA512 implementation built on pycryptodome, which was ~8x slower
-for the same work.
+The FTE paper uses AES in counter mode followed by an HMAC over the
+ciphertext. Both steps use OpenSSL here, via ``cryptography`` for AES-CTR and
+the standard library's ``hmac`` and ``hashlib`` for HMAC-SHA256. The previous
+implementation used pycryptodome with AES-CTR and HMAC-SHA512 and took
+about eight times as long for the same work.
 
-Encrypt-then-MAC with independent keys keeps the standard IND-CPA + INT-CTXT
-guarantees, and a nonce collision under a reused key costs only the
-confidentiality of the colliding pair, never authenticity -- a good fit for a
-static shared key used across many records.
+Encrypt-then-MAC with independent keys preserves the standard IND-CPA and
+INT-CTXT guarantees. If a nonce repeats under the same key, only the two
+messages that share it lose confidentiality. Authenticity is unaffected.
+This makes the construction suitable for many records with a static shared key.
 
 See https://kpdyer.com/publications/ccs2013-fte.pdf for scheme details, and
 https://kpdyer.com/publications/usenix2014-fte.pdf for the libFTE toolkit.

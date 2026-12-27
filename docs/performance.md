@@ -1,10 +1,10 @@
 # Performance
 
-[benchmark.py](../benchmark.py) measures regex/cipher construction and per-message
-`encrypt()` and `decrypt()` costs across binary, hex, lowercase, alphanumeric,
-URL-path, and word formats. Each format uses an 18-byte payload and a payload
-of `cipher.max_plaintext_bytes` bytes. One initial round trip is checked for
-each format/payload pair before the operations are timed.
+[benchmark.py](../benchmark.py) measures how long it takes to build the regex
+and cipher, then times `encrypt()` and `decrypt()` per message. It tests
+binary, hex, lowercase, alphanumeric, URL-path, and word formats. For each
+format, the script checks a round trip before timing each payload size, first
+18 bytes and then `cipher.max_plaintext_bytes` bytes.
 
 ```bash
 python benchmark.py            # 100 timed iterations, including a length sweep

@@ -1,7 +1,7 @@
 """Internal DFA ranking/unranking for FTE.
 
-Implements the DFA (Deterministic Finite Automaton) ranking and unranking used
-by FTE, in pure Python using Python's built-in arbitrary precision integers.
+FTE ranks and unranks words in a deterministic finite automaton (DFA) using
+pure Python and its built-in arbitrary precision integers.
 
 The algorithm is based on:
 - "Compression and ranking" by Goldberg & Sipser
@@ -151,8 +151,8 @@ class DFA:
     minimized AT&T FST string. :meth:`rank` and :meth:`unrank` then map
     between a word and its lexicographic index among the accepted words of
     that word's length, and :meth:`num_words` counts the accepted words of one
-    length. Whether any words exist at the lengths the caller cares about is
-    the caller's concern.
+    length. Callers must check that the language contains words
+    of the lengths they need.
 
     Args:
         dfa_str: A minimized AT&T FST formatted DFA string.
@@ -428,13 +428,10 @@ class DFA:
         runs = self._runs
         symbol_index = self._symbol_index
 
-        # Collect each position's contribution, then sum them smallest-first.
-        # Earlier positions carry far larger weights than later ones, so adding
-        # them big-first (as a running ``c += ...`` does) forces every addition
-        # to full width. Deferring the sum lets us add the small tail first and
-        # keep the running total narrow for most of the additions. The inner
-        # non-dense loop also accumulates into a small local before appending,
-        # instead of repeatedly widening the grand total.
+        # Earlier positions carry larger weights. A running ``c += ...`` would
+        # make every addition full width. Collect each contribution and sum
+        # from the tail to keep the total small for most of the additions.
+        # The non-dense loop builds each term locally before appending it.
         terms: list[int] = []
         append = terms.append
 

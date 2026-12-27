@@ -1,8 +1,8 @@
 # Development and building
 
-Requires Python 3.10 or later. libfte is pure Python; `cryptography` supplies
-prebuilt wheels on supported platforms. Dependency installation needs access to
-PyPI or a mirror.
+Use Python 3.10 or later. libfte is pure Python, and `cryptography` supplies
+prebuilt wheels on supported platforms. You need access to PyPI or a mirror
+to install dependencies.
 
 ## Development setup
 
@@ -14,14 +14,13 @@ python -m venv .venv
 python -m pip install -e ".[dev]"
 ```
 
-Run tests with coverage:
+To run the tests with coverage, use `pytest`.
 
 ```bash
 python -m pytest --cov=fte
 ```
 
-See [examples](examples/) for runnable usage examples and
-[performance](docs/performance.md) for benchmarks.
+See the [runnable examples](examples/) and [benchmarks](docs/performance.md).
 
 ## Building distributions
 
@@ -31,5 +30,5 @@ python -m build
 ```
 
 This produces a source distribution and a `py3-none-any` wheel in `dist/`.
-Build isolation installs `setuptools>=77`; with that requirement already
-installed, `python -m build --no-isolation` builds offline.
+Build isolation installs `setuptools>=77`. If you already have it installed,
+use `python -m build --no-isolation` to build offline.

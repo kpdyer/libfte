@@ -1,0 +1,40 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it using the preferred citation below."
+title: "libfte"
+repository-code: "https://github.com/kpdyer/libfte"
+url: "https://github.com/kpdyer/libfte"
+license: MIT
+authors:
+  - family-names: "Luchaup"
+    given-names: "Daniel"
+  - family-names: "Dyer"
+    given-names: "Kevin P."
+  - family-names: "Jha"
+    given-names: "Somesh"
+  - family-names: "Ristenpart"
+    given-names: "Thomas"
+  - family-names: "Shrimpton"
+    given-names: "Thomas"
+preferred-citation:
+  type: conference-paper
+  authors:
+    - family-names: "Luchaup"
+      given-names: "Daniel"
+    - family-names: "Dyer"
+      given-names: "Kevin P."
+    - family-names: "Jha"
+      given-names: "Somesh"
+    - family-names: "Ristenpart"
+      given-names: "Thomas"
+    - family-names: "Shrimpton"
+      given-names: "Thomas"
+  title: "LibFTE: A Toolkit for Constructing Practical, Format-Abiding Encryption Schemes"
+  collection-title: "Proceedings of the 23rd USENIX Security Symposium (USENIX Security '14)"
+  year: 2014
+  month: 8
+  start: 877
+  end: 891
+  publisher:
+    name: "USENIX Association"
+  isbn: "978-1-931971-15-7"
+  url: "https://www.usenix.org/conference/usenixsecurity14/technical-sessions/presentation/luchaup"

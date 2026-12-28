@@ -12,6 +12,7 @@ jobs:
   build:
     name: Build distribution
     runs-on: ubuntu-latest
+    timeout-minutes: 15
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -66,7 +67,8 @@ jobs:
     name: Publish to Test PyPI
     needs: build
     runs-on: ubuntu-latest
-    if: github.event_name == 'workflow_dispatch'
+    timeout-minutes: 10
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master'
     environment:
       name: testpypi
       url: https://test.pypi.org/p/fte
@@ -90,6 +92,7 @@ jobs:
     name: Publish to PyPI
     needs: build
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     if: github.event_name == 'release' && github.event.action == 'published'
     environment:
       name: pypi

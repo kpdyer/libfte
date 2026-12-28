@@ -9,34 +9,57 @@ on:
 permissions:
   contents: read
 
+# A new PR commit supersedes the previous one. Keep default-branch runs independent.
+concurrency:
+  group: tests-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   test:
-    name: Tests (${{ matrix.os }}, Python ${{ matrix.python-version }})
+    name: ${{ matrix.os == 'macos-latest' && 'Tests (macos-latest)' || format('Tests ({0}, Python {1})', matrix.os, matrix.python-version) }}
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        os: [ubuntu-latest]
         python-version: ['3.10', '3.11', '3.12', '3.13', '3.14']
+        # Queue once for a Mac and run all supported versions on that runner.
+        include:
+          - os: macos-latest
+            python-version: |
+              3.10
+              3.11
+              3.12
+              3.13
+              3.14
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - name: Set up Python ${{ matrix.python-version }}
+      - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ matrix.python-version }}
 
-      - name: Install Python dependencies
+      - name: Install and run tests
+        env:
+          PYTHON_VERSIONS: ${{ matrix.python-version }}
         run: |
-          python -m pip install --upgrade pip
-          pip install -e ".[dev]"
-
-      - name: Run tests
-        run: |
-          python -m pytest -v --cov=fte --cov-report=xml
+          failed=0
+          for version in $PYTHON_VERSIONS; do
+            echo "::group::Python $version"
+            py="python$version"
+            if "$py" -m pip install --upgrade pip && "$py" -m pip install -e ".[dev]"; then
+              "$py" -m pytest -v --cov=fte --cov-report=xml || failed=1
+            else
+              failed=1
+            fi
+            echo "::endgroup::"
+          done
+          exit "$failed"
 
       - name: Upload coverage
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
@@ -53,6 +76,7 @@ jobs:
     if: ${{ always() }}
     needs: [test]
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - name: Verify all test matrix jobs succeeded
         if: ${{ needs.test.result != 'success' }}

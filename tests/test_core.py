@@ -354,6 +354,65 @@ class Tests(unittest.TestCase):
         for plaintext in (b"", b"hello", os.urandom(64)):
             self.assertEqual(cipher.decrypt(cipher.encrypt(plaintext)), plaintext)
 
+    def test_bytes_output_exact_bypass_preserves_error_contracts(self):
+        class BytesSub(bytes):
+            pass
+
+        cipher = fte.FTE(output_format=fte.BytesFormat(), key=KEY)
+        for plaintext in (b"", b"\x00\x00hello", os.urandom(64)):
+            covertext = cipher.encrypt(plaintext)
+            self.assertIs(type(covertext), bytes)
+            self.assertEqual(cipher.decrypt(covertext), plaintext)
+            self.assertEqual(cipher.decrypt(bytearray(covertext)), plaintext)
+            self.assertEqual(cipher.decrypt(BytesSub(covertext)), plaintext)
+
+        for bad in ("not bytes", 123, None, memoryview(b"\x01" * 40)):
+            with self.subTest(bad=bad):
+                with self.assertRaises(fte.InvalidCovertextError) as caught:
+                    cipher.decrypt(bad)
+                self.assertEqual(str(caught.exception), "invalid covertext")
+                self.assertIsInstance(caught.exception.__cause__, TypeError)
+
+        valid = cipher.encrypt(b"payload")
+        tampered = valid[:-1] + bytes([valid[-1] ^ 1])
+        oversized = b"\x01" + b"\x00" * cipher._max_frame_bytes
+        for bad_frame in (b"", b"\x01", b"\x02" + valid[1:], tampered, oversized):
+            with self.subTest(bad_frame_len=len(bad_frame)):
+                with self.assertRaises(fte.InvalidCovertextError):
+                    cipher.decrypt(bad_frame)
+
+    def test_bytes_format_subclass_is_not_bypassed(self):
+        calls = []
+
+        class CountingBytesFormat(fte.BytesFormat):
+            def rank(self, value: bytes) -> int:
+                calls.append("rank")
+                return super().rank(value) + 1
+
+            def unrank(self, index: int) -> bytes:
+                calls.append("unrank")
+                return super().unrank(index - 1)
+
+        cipher = fte.FTE(output_format=CountingBytesFormat(), key=KEY)
+        covertext = cipher.encrypt(b"hello")
+        self.assertEqual(cipher.decrypt(covertext), b"hello")
+        self.assertEqual(calls, ["unrank", "rank"])
+
+        # Subclass overrides that shift the rank produce distinct covertexts.
+        class ShiftedBytesFormat(fte.BytesFormat):
+            def rank(self, value: bytes) -> int:
+                return super().rank(value) - 1
+
+            def unrank(self, index: int) -> bytes:
+                return super().unrank(index + 1)
+
+        plain = fte.FTE(output_format=fte.BytesFormat(), key=KEY)
+        shifted = fte.FTE(output_format=ShiftedBytesFormat(), key=KEY)
+        shifted_ct = shifted.encrypt(b"hello")
+        self.assertEqual(shifted.decrypt(shifted_ct), b"hello")
+        with self.assertRaises(fte.InvalidCovertextError):
+            plain.decrypt(shifted_ct)
+
     def test_max_plaintext_bytes_zero_allows_only_empty(self):
         cipher = fte.FTE(output_format=HexFormat(), key=KEY, max_plaintext_bytes=0)
 

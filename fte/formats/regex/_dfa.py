@@ -38,6 +38,13 @@ _INT_DIGITS = b"0123456789abcdefghijklmnopqrstuvwxyz"
 # always allowed.
 _INT_PARSE_CHUNK = 640
 
+# Base-aware thresholds and leaf sizes for divide-and-conquer free-state
+# ranking and unranking.
+_RANK_DC_THRESHOLD_INT = 2048
+_RANK_DC_THRESHOLD_RAW = 512
+_RANK_RAW_LEAF = 48
+_UNRANK_DC_LEAF = 96
+
 # The bases ``format()`` writes in linear time, and its spelling for each.
 _FORMAT_CODES = {2: "b", 8: "o", 16: "x"}
 
@@ -338,12 +345,19 @@ class DFA:
         powers = self._powers
         value = 0
         if b <= 36:
+            digits = digits.lstrip(b"0")
+            if not digits:
+                return 0
+            if len(digits) > _RANK_DC_THRESHOLD_INT:
+                return self._rank_free_dc(digits, b)
             for start in range(0, len(digits), _INT_PARSE_CHUNK):
                 part = digits[start:start + _INT_PARSE_CHUNK]
                 value = value * powers[len(part)] + int(part, b)
             return value
         # Skip leading zero digits before processing chunks in Python.
         digits = digits.lstrip(b"\0")
+        if len(digits) > _RANK_DC_THRESHOLD_RAW:
+            return self._rank_free_dc(digits, b)
         chunk = len(self._chunk_powers)
         for start in range(0, len(digits), chunk):
             part = digits[start:start + chunk]
@@ -352,6 +366,47 @@ class DFA:
                 v = v * b + digit
             value = value * powers[len(part)] + v
         return value
+
+    def _rank_free_dc(self, digits: bytes, b: int) -> int:
+        """Divide-and-conquer base-``b`` parsing for long free-state tails.
+
+        Balanced midpoint splits improve locality and constant factors over
+        repeatedly multiplying a growing full-width integer by one chunk power.
+        """
+        powers = self._powers
+        if b <= 36:
+            def convert_int(start: int, stop: int) -> int:
+                span = stop - start
+                if span <= _INT_PARSE_CHUNK:
+                    return int(digits[start:stop], b)
+                mid = start + span // 2
+                return (
+                    convert_int(start, mid) * powers[stop - mid]
+                    + convert_int(mid, stop)
+                )
+
+            return convert_int(0, len(digits))
+
+        chunk = len(self._chunk_powers)
+
+        def convert_raw(start: int, stop: int) -> int:
+            span = stop - start
+            if span <= _RANK_RAW_LEAF:
+                value = 0
+                for pos in range(start, stop, chunk):
+                    part = digits[pos:min(pos + chunk, stop)]
+                    v = 0
+                    for digit in part:
+                        v = v * b + digit
+                    value = value * powers[len(part)] + v
+                return value
+            mid = start + span // 2
+            return (
+                convert_raw(start, mid) * powers[stop - mid]
+                + convert_raw(mid, stop)
+            )
+
+        return convert_raw(0, len(digits))
 
     def _reject_symbol(self, tail: bytes) -> None:
         """Raise InvalidRankInput for the first byte of ``tail`` outside the
@@ -397,12 +452,14 @@ class DFA:
     def _unrank_free_dc(self, c: int, m: int, width: int, b: int) -> bytes:
         """Divide-and-conquer base-``b`` conversion for long free-state tails.
 
-        Linear chunk peeling takes O(m^2) time because each ``divmod`` divides
-        a shrinking full-width integer by a small power. Splitting at balanced
-        chunk-aligned midpoints keeps long covertexts sub-quadratic, and leaf
-        blocks peel single-digit ``b ** chunk`` values via CPython's
-        single-digit division path. Kept in a separate helper so short tails
-        (``m <= 512``) pay no closure setup overhead.
+        Linear chunk peeling divides a shrinking full-width integer by a small
+        power at every step. Splitting at balanced chunk-aligned midpoints
+        reduces constant factors and improves locality on long covertexts
+        (CPython does not use FFT integer division, so asymptotic bit
+        complexity remains superlinear), and leaf blocks peel single-digit
+        ``b ** chunk`` values via CPython's single-digit division path. Kept in
+        a separate helper so short tails (``m <= 512``) pay no closure setup
+        overhead.
         """
         powers = self._powers
         chunk_powers = self._chunk_powers
@@ -410,7 +467,7 @@ class DFA:
         base_chunk = b ** chunk
 
         def peel(val: int, count: int) -> list[int]:
-            if count <= 256:
+            if count <= _UNRANK_DC_LEAF:
                 local: list[int] = []
                 for _ in range((count + chunk - 1) // chunk):
                     val, v = divmod(val, base_chunk)

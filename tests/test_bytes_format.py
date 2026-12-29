@@ -4,7 +4,12 @@ import os
 import unittest
 
 from fte.formats.bytes import BytesFormat
-from fte._frame import bytes_to_rank, rank_offset, rank_to_bytes
+from fte._frame import (
+    bytes_to_rank,
+    rank_byte_length,
+    rank_offset,
+    rank_to_bytes,
+)
 
 
 class Tests(unittest.TestCase):
@@ -88,6 +93,20 @@ class Tests(unittest.TestCase):
 
     def test_bytearray_is_accepted_and_normalized(self):
         self.assertEqual(self.fmt.rank(bytearray(b"\x00\x01")), bytes_to_rank(b"\x00\x01"))
+
+    def test_rank_byte_length_boundaries(self):
+        def ref(index: int) -> int:
+            return ((255 * index + 1).bit_length() - 1) // 8
+
+        values = list(range(0, 5001)) + [-1, -2, -3, -255, -256, -257, -65536]
+        for k in list(range(1, 513)) + [1024, 2048, 4096]:
+            p = 256 ** k
+            off = rank_offset(k)
+            values.extend((p - 1, p, p + 1, off - 1, off, off + 1))
+
+        for index in values:
+            with self.subTest(index=index):
+                self.assertEqual(rank_byte_length(index), ref(index))
 
 
 if __name__ == "__main__":

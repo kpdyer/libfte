@@ -377,6 +377,8 @@ class DFA:
         width = m
         if c < powers[m - 1]:
             m = bisect_right(powers, c, 1, m)
+        if m > 512:
+            return self._unrank_free_dc(c, m, width, b)
 
         # Peel one chunk at a time off the top of c, then split into digits.
         chunk_powers = self._chunk_powers
@@ -390,6 +392,39 @@ class DFA:
             v, c = divmod(c, powers[pos])
             chunks.append(v)
         digits += [v // p % b for v in chunks for p in chunk_powers]
+        return bytes(digits).rjust(width, b"\0").translate(self._symbol_of)
+
+    def _unrank_free_dc(self, c: int, m: int, width: int, b: int) -> bytes:
+        """Divide-and-conquer base-``b`` conversion for long free-state tails.
+
+        Linear chunk peeling takes O(m^2) time because each ``divmod`` divides
+        a shrinking full-width integer by a small power. Splitting at balanced
+        chunk-aligned midpoints keeps long covertexts sub-quadratic, and leaf
+        blocks peel single-digit ``b ** chunk`` values via CPython's
+        single-digit division path. Kept in a separate helper so short tails
+        (``m <= 512``) pay no closure setup overhead.
+        """
+        powers = self._powers
+        chunk_powers = self._chunk_powers
+        chunk = len(chunk_powers)
+        base_chunk = b ** chunk
+
+        def peel(val: int, count: int) -> list[int]:
+            if count <= 256:
+                local: list[int] = []
+                for _ in range((count + chunk - 1) // chunk):
+                    val, v = divmod(val, base_chunk)
+                    local.append(v)
+                local.reverse()
+                return local
+            half = (count // 2) // chunk * chunk
+            hi, lo = divmod(val, powers[half])
+            return peel(hi, count - half) + peel(lo, half)
+
+        parts = peel(c, m)
+        top_count = m % chunk or chunk
+        digits = [parts[0] // p % b for p in chunk_powers[chunk - top_count:]]
+        digits += [v // p % b for v in parts[1:] for p in chunk_powers]
         return bytes(digits).rjust(width, b"\0").translate(self._symbol_of)
 
     def rank(self, X: bytes) -> int:

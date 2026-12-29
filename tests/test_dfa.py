@@ -290,6 +290,30 @@ class FreeTailTests(unittest.TestCase):
             with self.subTest(base=b):
                 self.assertEqual(dfa.rank(bytearray(word)), 3 ** 400)
 
+    def test_long_tails_divide_and_conquer_boundaries(self):
+        # Exercises _unrank_free_dc (m > 512) across non-power-of-two bases,
+        # leading-zero padding, zero sub-blocks, and chunk boundaries.
+        for b in (10, 26, 36, 62, 254):
+            symbols = alphabet(b, seed=b)
+            for length in (513, 1024, 2048):
+                dfa = DFA(flat_fst(symbols), length)
+                rng = random.Random(b * 10000 + length)
+                indices = [
+                    0,
+                    1,
+                    b ** 512 - 1,
+                    b ** 512,
+                    b ** (length - 1) - 1,
+                    b ** (length - 1),
+                    b ** length - 1,
+                    rng.randrange(b ** length),
+                ]
+                for index in indices:
+                    with self.subTest(base=b, length=length, index=index):
+                        word = numeral_word(index, length, symbols)
+                        self.assertEqual(dfa.unrank(index, length), word)
+                        self.assertEqual(dfa.rank(word), index)
+
     @unittest.skipUnless(
         hasattr(sys, "set_int_max_str_digits"), "no int/str digit limit"
     )

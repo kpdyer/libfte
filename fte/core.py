@@ -151,6 +151,7 @@ class FTE(Generic[Plaintext, Covertext]):
         "_input_format",
         "_output_format",
         "_input_is_bytes",
+        "_output_is_exact_bytes",
         "_cipher_mode",  # "aes-ctr-hmac" | "deterministic"
         "_cipher",       # deterministic mode only
         "_encrypter",    # authenticated mode only
@@ -251,6 +252,9 @@ class FTE(Generic[Plaintext, Covertext]):
         self._input_format = input_format
         self._output_format = output_format
         self._input_is_bytes = input_is_bytes
+        # Exact type check so BytesFormat subclasses overriding rank/unrank
+        # still execute their own methods.
+        self._output_is_exact_bytes = type(output_format) is BytesFormat
         self._cipher_mode = cipher_mode
         self._slice_bounds: Callable[[int], tuple[int, int]] | None = None
         self._n_in = n_in
@@ -635,6 +639,8 @@ class FTE(Generic[Plaintext, Covertext]):
 
         ciphertext = self._encrypter.encrypt(pt_bytes)
         framed = self._FRAME_VERSION + ciphertext
+        if self._output_is_exact_bytes:
+            return cast(Covertext, framed)
         index = frame.bytes_to_rank(framed)
         try:
             return self._output_format.unrank(index)
@@ -644,22 +650,33 @@ class FTE(Generic[Plaintext, Covertext]):
             ) from exc
 
     def _decrypt_ae(self, covertext: Covertext) -> Plaintext:
-        # A bytes covertext longer than the largest frame can never decrypt;
-        # reject it before rank() materializes a huge integer from junk.
-        if (
-            isinstance(self._output_format, BytesFormat)
-            and isinstance(covertext, (bytes, bytearray))
-            and len(covertext) > self._max_frame_bytes
-        ):
-            raise InvalidCovertextError("invalid covertext")
-        index = self._rank_covertext(covertext)
-        # Reject oversized ranks before doing arithmetic on a huge integer.
-        if index.bit_length() > 8 * self._max_frame_bytes + 1:
-            raise InvalidCovertextError("invalid covertext")
-        if frame.rank_byte_length(index) > self._max_frame_bytes:
-            raise InvalidCovertextError("invalid covertext")
+        if self._output_is_exact_bytes:
+            # Match _rank_covertext() + BytesFormat.rank() error contracts
+            # without materializing a shortlex integer for raw byte frames.
+            if not isinstance(covertext, (bytes, bytearray)):
+                raise InvalidCovertextError("invalid covertext") from TypeError(
+                    "value must be bytes"
+                )
+            if len(covertext) > self._max_frame_bytes:
+                raise InvalidCovertextError("invalid covertext")
+            framed = bytes(covertext)
+        else:
+            # A bytes covertext longer than the largest frame can never decrypt;
+            # reject it before rank() materializes a huge integer from junk.
+            if (
+                isinstance(self._output_format, BytesFormat)
+                and isinstance(covertext, (bytes, bytearray))
+                and len(covertext) > self._max_frame_bytes
+            ):
+                raise InvalidCovertextError("invalid covertext")
+            index = self._rank_covertext(covertext)
+            # Reject oversized ranks before doing arithmetic on a huge integer.
+            if index.bit_length() > 8 * self._max_frame_bytes + 1:
+                raise InvalidCovertextError("invalid covertext")
+            if frame.rank_byte_length(index) > self._max_frame_bytes:
+                raise InvalidCovertextError("invalid covertext")
 
-        framed = frame.rank_to_bytes(index)
+            framed = frame.rank_to_bytes(index)
         if not framed.startswith(self._FRAME_VERSION) or len(framed) < (
             len(self._FRAME_VERSION) + self._CIPHERTEXT_EXPANSION
         ):

@@ -60,7 +60,17 @@ def rank_to_bytes(index: int) -> bytes:
 def rank_byte_length(index: int) -> int:
     """Return the byte-string length represented by a shortlex rank."""
 
-    return ((255 * index + 1).bit_length() - 1) // 8
+    if index <= 0:
+        return ((255 * index + 1).bit_length() - 1) // 8
+    bl = index.bit_length()
+    # For length n >= 1, rank_offset(n) has bit length 8*n - 7 and
+    # rank_offset(n + 1) has bit length 8*n + 1. Only bl & 7 == 1 can sit on
+    # either side of rank_offset(n + 1); valid v1 frames start with 0x01
+    # (bl & 7 == 2), so they skip rank_offset() completely.
+    n = (bl + 6) >> 3
+    if (bl & 7) == 1 and index >= rank_offset(n + 1):
+        n += 1
+    return n
 
 
 def frame_rank_limit(frame_length: int) -> int:

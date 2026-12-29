@@ -314,23 +314,69 @@ class FreeTailTests(unittest.TestCase):
                         self.assertEqual(dfa.unrank(index, length), word)
                         self.assertEqual(dfa.rank(word), index)
 
+    def test_long_tails_rank_dc_parity_and_errors(self):
+        # Exercises _rank_free_dc across both int() (>2048 for b<=36) and raw
+        # chunk (>512 for b>36) thresholds, including bytearray, leading zeros,
+        # and first-offending-symbol InvalidRankInput parity.
+        cases = (
+            (10, 2100),
+            (26, 2100),
+            (36, 2100),
+            (37, 600),
+            (62, 600),
+            (254, 600),
+        )
+        for b, length in cases:
+            symbols = alphabet(b, seed=b + 100)
+            dfa = DFA(flat_fst(symbols), length)
+            outsiders = [v for v in range(256) if v not in symbols]
+            rng = random.Random(b * 100000 + length)
+            indices = (
+                0,
+                1,
+                b ** (length - 1),
+                b ** length - 1,
+                rng.randrange(b ** length),
+            )
+            for index in indices:
+                word = numeral_word(index, length, symbols)
+                with self.subTest(base=b, length=length, index=index):
+                    self.assertEqual(dfa.rank(word), index)
+                    self.assertEqual(dfa.rank(bytearray(word)), index)
+                    self.assertEqual(dfa.unrank(index, length), word)
+
+            bad_first, bad_second = outsiders[0], outsiders[-1]
+            corrupt = bytearray(numeral_word(indices[-1], length, symbols))
+            corrupt[10] = bad_first
+            corrupt[length - 1] = bad_second
+            with self.subTest(base=b, invalid_first=bad_first):
+                with self.assertRaisesRegex(
+                    InvalidRankInput, f"^Symbol {bad_first} not in alphabet$"
+                ):
+                    dfa.rank(bytes(corrupt))
+                with self.assertRaisesRegex(
+                    InvalidRankInput, f"^Symbol {bad_first} not in alphabet$"
+                ):
+                    dfa.rank(corrupt)
+
     @unittest.skipUnless(
         hasattr(sys, "set_int_max_str_digits"), "no int/str digit limit"
     )
     def test_long_tails_work_under_the_lowest_int_digit_limit(self):
         # int() limits the digits it parses in non-power-of-two bases; 640 is
-        # the lowest limit Python allows. Ranking must not trip over it.
+        # the lowest limit Python allows. Ranking must not trip over it,
+        # including above the 2048-symbol D&C threshold.
         previous = sys.get_int_max_str_digits()
         sys.set_int_max_str_digits(640)
         try:
             for b in (10, 26, 36):
                 symbols = alphabet(b, seed=b)
-                dfa = DFA(flat_fst(symbols), 2000)
-                index = random.Random(b).randrange(b ** 2000)
-                word = numeral_word(index, 2000, symbols)
+                dfa = DFA(flat_fst(symbols), 2500)
+                index = random.Random(b).randrange(b ** 2500)
+                word = numeral_word(index, 2500, symbols)
                 with self.subTest(base=b):
                     self.assertEqual(dfa.rank(word), index)
-                    self.assertEqual(dfa.unrank(index, 2000), word)
+                    self.assertEqual(dfa.unrank(index, 2500), word)
         finally:
             sys.set_int_max_str_digits(previous)
 

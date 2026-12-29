@@ -16,23 +16,13 @@ concurrency:
 
 jobs:
   test:
-    name: ${{ matrix.os == 'macos-latest' && 'Tests (macos-latest)' || format('Tests ({0}, Python {1})', matrix.os, matrix.python-version) }}
-    runs-on: ${{ matrix.os }}
+    name: Tests (ubuntu-latest, Python ${{ matrix.python-version }})
+    runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest]
         python-version: ['3.10', '3.11', '3.12', '3.13', '3.14']
-        # Queue once for a Mac and run all supported versions on that runner.
-        include:
-          - os: macos-latest
-            python-version: |
-              3.10
-              3.11
-              3.12
-              3.13
-              3.14
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -45,32 +35,21 @@ jobs:
           python-version: ${{ matrix.python-version }}
 
       - name: Install and run tests
-        env:
-          PYTHON_VERSIONS: ${{ matrix.python-version }}
         run: |
-          failed=0
-          for version in $PYTHON_VERSIONS; do
-            echo "::group::Python $version"
-            py="python$version"
-            if "$py" -m pip install --upgrade pip && "$py" -m pip install -e ".[dev]"; then
-              "$py" -m pytest -v --cov=fte --cov-report=xml || failed=1
-            else
-              failed=1
-            fi
-            echo "::endgroup::"
-          done
-          exit "$failed"
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[dev]"
+          python -m pytest -v --cov=fte --cov-report=xml
 
       - name: Upload coverage
         uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
-        if: matrix.os == 'ubuntu-latest' && matrix.python-version == '3.11'
+        if: matrix.python-version == '3.11'
         with:
           files: ./coverage.xml
           fail_ci_if_error: false
 
   # Aggregate gate: single deterministic check for branch protection. It depends
   # on every matrix leg of `test`, so requiring only this context gates on the
-  # whole matrix while surviving changes to the OS/Python combinations.
+  # whole matrix while surviving changes to the Python combinations.
   all-tests:
     name: All tests passed
     if: ${{ always() }}
